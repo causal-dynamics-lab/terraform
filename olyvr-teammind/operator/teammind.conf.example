@@ -40,10 +40,12 @@ LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
 LLM_MODEL=gpt-6-luna
 LLM_KEY_SECRET=teammind-llm-key    # the secret's name; if it doesn't exist, the script asks for the key
 
-# TLS: self_signed, letsencrypt (needs DOMAIN and ACME_EMAIL) or provided (needs TLS_SECRET)
+# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN. No domain yet? Set self_signed (each
+# colleague's Olyvr pins the gate's own certificate on first connect) and switch later (runbook, "Change a running
+# server"). provided: a certificate you have, in TLS_SECRET
 TLS_MODE=letsencrypt
-DOMAIN=                            # for example teammind.olyvr.ai
-ACME_EMAIL=
+DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
+ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
 DNS_ZONE=                          # a zone this cloud account manages; empty when DNS lives elsewhere (xfabric-sec/dns)
 TLS_SECRET=
 

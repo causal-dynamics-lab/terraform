@@ -164,9 +164,6 @@ if [ -z "${ADMIN_CIDRS:-}" ]; then
   echo "admin_cidrs: $ADMIN_CIDRS (behind WARP the address rotates: list every egress address in ADMIN_CIDRS)"
 fi
 [ -n "$READER_CIDRS" ] || die "READER_CIDRS is required"
-if [ "$TLS_MODE" = letsencrypt ]; then
-  [[ -n ${DOMAIN:-} && -n ${ACME_EMAIL:-} ]] || die "letsencrypt needs DOMAIN and ACME_EMAIL"
-fi
 hcl_list() { local out="" x; for x in $1; do out="$out\"$x\", "; done; printf '[%s]' "${out%, }"; }
 tfvars=$ROOT/$NAME.tfvars
 [ ! -f "$tfvars" ] || cp "$tfvars" "$tfvars.bak"

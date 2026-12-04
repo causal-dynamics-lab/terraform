@@ -27,7 +27,14 @@ OLYVR_TRACK=${OLYVR_TRACK-beta}
 LLM_BASE_URL=${LLM_BASE_URL:-https://llm-proxy.cielara-dev.net/t/shared/v1}
 LLM_MODEL=${LLM_MODEL:-gpt-6-luna}
 LLM_KEY_SECRET=${LLM_KEY_SECRET:-teammind-llm-key}
-TLS_MODE=${TLS_MODE:-self_signed}
+TLS_MODE=${TLS_MODE:-letsencrypt}
+case $TLS_MODE in
+  letsencrypt) [[ -n ${DOMAIN:-} && -n ${ACME_EMAIL:-} ]] \
+    || die "TLS_MODE letsencrypt (the default) needs DOMAIN and ACME_EMAIL; without a domain, set TLS_MODE=self_signed" ;;
+  provided) [ -n "${TLS_SECRET:-}" ] || die "TLS_MODE provided needs TLS_SECRET" ;;
+  self_signed) ;;
+  *) die "TLS_MODE is letsencrypt, self_signed or provided" ;;
+esac
 READER_CIDRS=${READER_CIDRS:-}
 ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}

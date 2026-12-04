@@ -93,7 +93,7 @@ variable "dns_zone" {
 variable "tls_mode" {
   description = "letsencrypt (needs domain and acme_email; the A record from dns_zone, or made by hand first), provided (needs tls_secret) or self_signed (the gate makes its own certificate; readers pin it on first use)."
   type        = string
-  default     = "self_signed"
+  default     = "letsencrypt"
   validation {
     condition     = contains(["letsencrypt", "provided", "self_signed"], var.tls_mode)
     error_message = "tls_mode is letsencrypt, provided or self_signed."
