@@ -33,6 +33,17 @@ ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}
 AGE_KEY=${AGE_KEY/#\~/$HOME}
 MACHINE_TYPE=${MACHINE_TYPE:-$([ "$CLOUD" = gcp ] && echo e2-standard-2 || echo t3.large)}
+DISK_GB=${DISK_GB:-50}
+VPC_CIDR=${VPC_CIDR:-10.80.0.0/16}
+[[ $DISK_GB =~ ^[1-9][0-9]*$ ]] || die "DISK_GB is a number of GB"
+# The example file holds Google Cloud values; catch them in an AWS settings file, and the other way round.
+if [ "$CLOUD" = aws ]; then
+  [[ $REGION =~ -[0-9]+$ ]] || die "REGION $REGION is a Google Cloud region; on aws, for example us-east-1"
+  [[ $MACHINE_TYPE == *.* ]] || die "MACHINE_TYPE $MACHINE_TYPE is a Google Cloud type; on aws, for example t3.large"
+else
+  [[ $MACHINE_TYPE != *.* ]] || die "MACHINE_TYPE $MACHINE_TYPE is an AWS type; on gcp, for example e2-standard-2"
+  [[ $ZONE == "$REGION"-* ]] || die "ZONE $ZONE is not in REGION $REGION"
+fi
 BROWSER_SESSION=${BROWSER_SESSION:-0}
 if [ -z "${SSH_PUBLIC_KEY_FILE:-}" ]; then
   for k in ~/.ssh/id_ed25519.pub ~/.ssh/id_rsa.pub; do [ -f "$k" ] && { SSH_PUBLIC_KEY_FILE=$k; break; }; done

@@ -10,11 +10,18 @@
 CLOUD=gcp                          # required: gcp or aws
 NAME=teammind                      # required: the server's name (VM, firewall, state key); one per server
 
-# Google Cloud
+# Where the server runs, and its size. The values below are the Google Cloud defaults: change any of them, or
+# delete the line to take the default.
 PROJECT=                           # required on gcp: the project the server lives in
-REGION=us-east1                    # gcp or aws region
-ZONE=us-east1-b                    # gcp only
-# AWS: only where the region has no default VPC, a VPC and one of its public subnets
+REGION=us-east1                    # the region (gcloud compute regions list)
+ZONE=us-east1-b                    # gcp only: a zone in REGION (gcloud compute zones list --filter=region:us-east1)
+MACHINE_TYPE=e2-standard-2         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: e2-standard-4
+DISK_GB=50                         # boot disk (pd-balanced), holds the database and the local backup sets
+VPC_CIDR=10.80.0.0/16              # the network made for the server; its first /24 is the server's subnet
+
+# AWS (CLOUD=aws): replace the Google Cloud values above, for example
+#   REGION=us-east-1  MACHINE_TYPE=t3.large  (ZONE and PROJECT are not used)
+# and only where the region has no default VPC, a VPC and one of its public subnets (VPC_CIDR is then not used):
 VPC_ID=
 SUBNET_ID=
 
@@ -54,7 +61,6 @@ BREAKGLASS_RECIPIENT=              # age1… public key; empty: made at ~/teammi
 BACKUP_ENV=                        # the backups root's state key; default: NAME
 
 GRAFANA_SECRET=                    # optional: the Grafana Cloud connection secret (runbook, Monitoring)
-MACHINE_TYPE=                      # default: e2-standard-2 on gcp, t3.large on aws
 
 # teammind-finish.sh: 1 to open the server's Olyvr in a browser through an ssh tunnel (runbook, step 7)
 BROWSER_SESSION=0

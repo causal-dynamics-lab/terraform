@@ -195,7 +195,8 @@ tfvars=$ROOT/$NAME.tfvars
   printf '\nbackup_bucket         = "%s"\nbackup_age_recipients = ["%s", "%s"]\n' \
     "$BACKUP_BUCKET" "$AGE_RECIPIENT" "$BREAKGLASS_RECIPIENT"
   [ -z "${GRAFANA_SECRET:-}" ] || echo "grafana_secret        = \"$GRAFANA_SECRET\""
-  printf '\nmachine_type = "%s"\n' "$MACHINE_TYPE"
+  printf '\nmachine_type = "%s"\ndisk_gb      = %s\n' "$MACHINE_TYPE" "$DISK_GB"
+  [[ $CLOUD = aws && -n ${VPC_ID:-} ]] || echo "vpc_cidr     = \"$VPC_CIDR\""
 } > "$tfvars"
 
 # ---------- the server root ----------
