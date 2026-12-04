@@ -1,4 +1,5 @@
-# One TeamMind server's settings, for teammind-prepare.sh and teammind-finish.sh.
+# One TeamMind server's settings on Google Cloud, for teammind-prepare.sh and teammind-finish.sh. On AWS, start from
+# teammind.conf.aws.example; Azure isn't scripted yet (azure/terraform.tfvars.example and the runbook).
 # Copy it next to the root it is for, as <cloud>/<name>.conf (git-ignored), and fill it in:
 #
 #   cp operator/teammind.conf.example gcp/teammind.conf && $EDITOR gcp/teammind.conf
@@ -7,7 +8,7 @@
 # Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
 # around =, and quote values with spaces.
 
-CLOUD=gcp                          # required: gcp or aws
+CLOUD=gcp                          # required
 NAME=teammind                      # required: the server's name (VM, firewall, state key); one per server
 
 # Where the server runs, and its size. The values below are the Google Cloud defaults: change any of them, or
@@ -18,12 +19,6 @@ ZONE=us-east1-b                    # gcp only: a zone in REGION (gcloud compute 
 MACHINE_TYPE=e2-standard-2         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: e2-standard-4
 DISK_GB=50                         # boot disk (pd-balanced), holds the database and the local backup sets
 VPC_CIDR=10.80.0.0/16              # the network made for the server; its first /24 is the server's subnet
-
-# AWS (CLOUD=aws): replace the Google Cloud values above, for example
-#   REGION=us-east-1  MACHINE_TYPE=t3.large  (ZONE and PROJECT are not used)
-# and only where the region has no default VPC, a VPC and one of its public subnets (VPC_CIDR is then not used):
-VPC_ID=
-SUBNET_ID=
 
 # Buckets (made if missing). Defaults: <name>-tfstate, <name>-teammind-backups, <name>-teammind-bundles
 STATE_BUCKET=

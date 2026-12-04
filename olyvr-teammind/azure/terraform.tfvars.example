@@ -1,0 +1,72 @@
+# One TeamMind server on Azure. teammind-prepare.sh doesn't run Azure yet (it refuses CLOUD=azure), so this root is
+# applied by hand (README, "Apply"). Make the backup container first (backups/terraform.tfvars.example), then:
+#
+#   cp terraform.tfvars.example teammind.tfvars && $EDITOR teammind.tfvars    # *.tfvars is git-ignored
+#   cp backend.hcl.example backend.hcl && $EDITOR backend.hcl                 # its key names this server
+#   az login
+#   terraform init -backend-config=backend.hcl
+#   terraform apply -var-file=teammind.tfvars
+#
+# Lines marked "required" need a value. The rest are the Azure defaults (as the variables say, or as the dogfood
+# server runs): change one, or delete the line to take the variable's own default.
+
+name = "teammind" # the server's name: the resource group (when resource_group is empty), VM, NSG and vnet are named after it
+
+# ---------- Azure ----------
+subscription_id = ""             # required: az account show --query id -o tsv
+location        = "centralindia" # az account list-locations -o table
+resource_group  = ""             # an existing resource group for the server; empty makes one named after name
+
+key_vault                = "" # required: the Key Vault (RBAC mode) holding the named secrets below
+key_vault_resource_group = "" # required: the resource group that vault is in
+
+# ---------- The bundle: operator/teammind-stage.sh prints these three ----------
+#   operator/teammind-stage.sh --memory-run <id> https://<account>.blob.core.windows.net/<container>/teammind
+# Use a storage account of its own, not the backup one: that one expires blobs after 90 days.
+artifacts                = ""     # required: https://<account>.blob.core.windows.net/<container>/teammind/<run>
+artifacts_sha256         = ""     # required
+memory_release           = ""     # required: such as v0.4.0-beta.35
+artifacts_resource_group = ""     # the bundle's storage account's resource group; empty: backup_resource_group
+olyvr_track              = "beta" # beta or stable; "" for the AppImage in the bundle
+
+# ---------- The model ----------
+llm_base_url   = "https://llm-proxy.cielara-dev.net/t/shared/v1"
+llm_model      = "gpt-6-luna"
+llm_key_secret = "teammind-llm-key" # a secret in key_vault holding the endpoint's API key; "" for none
+
+# ---------- TLS and DNS ----------
+# letsencrypt needs domain and acme_email, and the A record before the VM asks for the certificate: from dns_zone, or
+# made by hand (xfabric-sec/dns) once the apply prints public_ip. No domain yet: self_signed.
+tls_mode                = "letsencrypt" # letsencrypt, self_signed or provided
+domain                  = ""            # required with letsencrypt: for example teammind.olyvr.ai
+acme_email              = ""            # required with letsencrypt
+dns_zone                = ""            # an Azure DNS zone (its name, such as olyvr.ai); empty when DNS lives elsewhere
+dns_zone_resource_group = ""            # the resource group of dns_zone, when it is set
+tls_secret              = ""            # only with provided: a secret in key_vault holding the PEM key, then the chain
+gate_port               = 8013
+
+# ---------- Who may reach what ----------
+admin_cidrs          = [] # required: where ssh and the readiness check come from, such as ["203.0.113.7/32"]; behind WARP, every egress address
+reader_cidrs         = ["0.0.0.0/0"]
+allow_public_readers = true # needed for 0.0.0.0/0: the reader token is then the only lock
+
+# ---------- ssh ----------
+ssh_user               = "ubuntu"
+ssh_public_key         = "" # required: one line, such as the contents of ~/.ssh/id_ed25519.pub
+ready_private_key_file = "" # its private key, such as /home/you/.ssh/id_ed25519; empty: ssh-agent holds it
+
+# ---------- Backups ----------
+# The container made by backups/: the VM writes to it with its identity and can't delete.
+backup_bucket          = "" # required: the container URL, https://<storage_account>.blob.core.windows.net/teammind-backups
+backup_storage_account = "" # required: that storage account
+backup_resource_group  = "" # required: its resource group
+backup_age_recipients = [   # required: your age public key and the break-glass one kept offline (age-keygen -y <key>)
+  "age1…",
+  "age1…",
+]
+grafana_secret = "" # optional: a secret in key_vault with the Grafana Cloud connection (README, Monitoring)
+
+# ---------- Size ----------
+machine_type = "Standard_B2ms" # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms
+disk_gb      = 50              # OS disk, holds the database and the local backup sets
+vpc_cidr     = "10.80.0.0/16"  # the vnet made for the server, <name>-vnet; its first /24 is the server's subnet

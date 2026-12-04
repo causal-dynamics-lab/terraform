@@ -1,0 +1,14 @@
+# The backup container for TeamMind servers on Azure: applied once per environment, before the server root.
+#
+#   cp terraform.tfvars.example teammind.tfvars && $EDITOR teammind.tfvars    # *.tfvars is git-ignored
+#   cp backend.hcl.example backend.hcl && $EDITOR backend.hcl
+#   terraform init -backend-config=backend.hcl
+#   terraform apply -var-file=teammind.tfvars
+#
+# The server root's backup_bucket is then https://<storage_account>.blob.core.windows.net/<name>.
+
+subscription_id = "" # required: az account show --query id -o tsv
+resource_group  = "" # required: an existing resource group for the storage account
+location        = "centralindia"
+storage_account = ""                 # required: globally unique, 3-24 lowercase letters and digits, such as teammindbackups
+name            = "teammind-backups" # the container

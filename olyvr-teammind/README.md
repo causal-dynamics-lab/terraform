@@ -19,7 +19,7 @@ olyvr-teammind/
 │  ├─ teammind-monitoring.sh  Grafana Alloy: metrics and logs to Grafana Cloud (from the bundle too)
 │  └─ wait-ready.sh      the readiness check Terraform runs from your machine
 ├─ operator/             run on your machine, never on the server
-│  ├─ teammind-prepare.sh  everything before the apply, from one settings file (teammind.conf.example)
+│  ├─ teammind-prepare.sh  everything before the apply, from one settings file (teammind.conf.example on GCP, teammind.conf.aws.example on AWS)
 │  ├─ teammind-finish.sh   everything after it: signing key, reader token, checks
 │  ├─ teammind-unpack.py checks a backup set's signature and digests and streams it, decrypted, to teammind-restore
 │  ├─ teammind-stage.sh  stages the bundle a server installs
@@ -27,6 +27,7 @@ olyvr-teammind/
 ├─ gcp/  aws/  azure/    one root per cloud; variables.tf, common.tf and outputs.tf are identical copies
 │  ├─ backend.tf         where the state lives (backend.hcl.example; see "State")
 │  └─ backups/           the durable bucket, its own root, applied once per environment
+│                        (azure/ and azure/backups/ also have terraform.tfvars.example: Azure is applied by hand)
 └─ monitoring/           Grafana Cloud alerts, PagerDuty and the outside checks, for every server (state in GCS)
 ```
 
@@ -45,6 +46,10 @@ cd gcp && export TF_DATA_DIR=.terraform-<name>
 terraform apply -var-file=<name>.tfvars
 ../operator/teammind-finish.sh <name>.conf
 ```
+
+On AWS, start from `operator/teammind.conf.aws.example` (its defaults are AWS's: `us-east-1`, `t3.large`, Secrets
+Manager, Route 53) and use `aws/` in place of `gcp/`. On Azure, which isn't scripted, fill in
+`azure/backups/terraform.tfvars.example` and `azure/terraform.tfvars.example` and apply them as "Apply" says.
 
 `teammind-prepare.sh` checks your tools and cloud login (`gcloud auth login` plus `gcloud auth application-default
 login`, or `aws sso login` with `AWS_PROFILE`; and `gh auth login`), turns on the Google Cloud APIs, makes the state
