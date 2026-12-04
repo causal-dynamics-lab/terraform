@@ -31,7 +31,9 @@ BACKUP_BUCKET=
 BUNDLE_BUCKET=
 
 # The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release)
-MEMORY_RUN=                        # required, unless ARTIFACTS, ARTIFACTS_SHA256 and MEMORY_RELEASE are set
+MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
+                                   # and on reruns the run staged then. For a newer release: set it, or delete
+                                   # <name>.bundle.tfvars
 OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 

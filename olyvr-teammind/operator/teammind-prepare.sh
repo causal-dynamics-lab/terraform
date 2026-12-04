@@ -9,7 +9,8 @@
 # `terraform init` for the server. With letsencrypt and DNS kept elsewhere, it also creates the server's address
 # first, so the A record can be added before the apply. It prints the apply to run next, then teammind-finish.sh.
 #
-# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN or OLYVR_RUN changed.
+# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN or OLYVR_RUN changed. An empty
+# MEMORY_RUN means the newest Memory API release run the first time, and the run staged then on every rerun.
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
@@ -107,6 +108,32 @@ fi
 # ---------- bundle ----------
 say "The bundle"
 bundle_vars=$ROOT/$NAME.bundle.tfvars    # what the last staging printed, and from which runs
+# MEMORY_RUN empty: the run staged last time, else the newest successful Memory API release run whose Linux archive
+# can still be downloaded (a run's artifacts expire after 14 days). A rerun keeps the staged run: to move to a newer
+# release, set MEMORY_RUN, or delete $NAME.bundle.tfvars.
+latest_memory_run() {
+  local id
+  for id in $(gh api "repos/xfabric-sec/olyvr/actions/workflows/memory-release.yml/runs?status=success&per_page=20" \
+                -q '.workflow_runs[].id'); do
+    if gh api "repos/xfabric-sec/olyvr/actions/runs/$id/artifacts" -q '.artifacts[]
+         | select((.name == "memory-archive-linux-x86_64" or .name == "memory-archives") and (.expired | not)) | .name' \
+       | grep -q .; then
+      echo "$id"; return
+    fi
+  done
+}
+if [[ -z ${MEMORY_RUN:-} && -z ${ARTIFACTS:-} ]]; then
+  if [ -f "$bundle_vars" ]; then
+    MEMORY_RUN=$(sed -n 's/^# memory_run=\([0-9]*\) .*/\1/p' "$bundle_vars")
+  fi
+  if [ -z "$MEMORY_RUN" ]; then
+    MEMORY_RUN=$(latest_memory_run)
+    [ -n "$MEMORY_RUN" ] || die "no Memory API release run with a Linux archive left (they expire after 14 days):" \
+      "run Actions → Memory API release in xfabric-sec/olyvr, then rerun, or set MEMORY_RUN"
+    echo "MEMORY_RUN: $MEMORY_RUN, the newest Memory API release run ($(gh api "repos/xfabric-sec/olyvr/actions/runs/$MEMORY_RUN" \
+      -q '"\(.head_branch), \(.created_at[:10])"')); set MEMORY_RUN to pin another"
+  fi
+fi
 stage_key="memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"
 if [ -n "${ARTIFACTS:-}" ]; then
   [[ -n ${ARTIFACTS_SHA256:-} && -n ${MEMORY_RELEASE:-} ]] || die "with ARTIFACTS, set ARTIFACTS_SHA256 and MEMORY_RELEASE"
@@ -114,7 +141,6 @@ if [ -n "${ARTIFACTS:-}" ]; then
 elif [ -f "$bundle_vars" ] && grep -qxF "# $stage_key" "$bundle_vars"; then
   echo "already staged ($stage_key)"
 else
-  [ -n "${MEMORY_RUN:-}" ] || die "MEMORY_RUN is required (a Memory API release run id)"
   [ -n "$OLYVR_TRACK" ] || [ -n "${OLYVR_RUN:-}" ] || die "OLYVR_TRACK=\"\" needs OLYVR_RUN (a Release run id)"
   make_bucket "$BUNDLE_BUCKET"
   scheme=$([ "$CLOUD" = gcp ] && echo gs || echo s3)
