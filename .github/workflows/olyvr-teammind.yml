@@ -61,6 +61,7 @@ jobs:
           backup_bucket = "b"
           backup_age_recipients = ["age10fxeyeg5hezcm2jc69ffg52yw8sfndl8h9554hp254rm5rhwc50qypju46"]
           machine_type = "e2-standard-2"
+          tls_mode = "self_signed" # letsencrypt, the default, needs a domain
           artifacts_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
           TFVARS
           # The real binary: setup-terraform's wrapper doesn't pass stdin through, so console would wait forever.
