@@ -236,14 +236,30 @@ if [ "$TLS_MODE" = letsencrypt ] && [ -z "${DNS_ZONE:-}" ]; then
   terraform apply -var-file="$NAME.tfvars" -target="$addr"
   ip=$(terraform state show -no-color "$addr" | sed -n 's/^ *\(address\|public_ip\) *= *"\([0-9.]*\)"$/\2/p' | head -n1)
   [ -n "$ip" ] || die "can't read the address from $addr"
-  if [ "$(dig +short @1.1.1.1 A "$DOMAIN" | tail -n1)" = "$ip" ]; then
+  # Public DNS, as Let's Encrypt and the VM's own wait (bootstrap.sh) see it.
+  now=$(dig +short @1.1.1.1 A "$DOMAIN" | grep -E '^[0-9.]+$' | sort | tr '\n' ' ' | sed 's/ $//')
+  if [ "$now" = "$ip" ]; then
     echo "$DOMAIN already points at $ip"
   else
     echo
     echo "ADD THE DNS RECORD FIRST:  $DOMAIN  A  $ip"
-    echo "  (for olyvr.ai or cielara-dev.net: a PR to xfabric-sec/dns; it applies on merge)"
-    echo "  Check with: dig +short $DOMAIN    then run the apply below."
+    echo "  Add it wherever the zone is managed (your DNS provider's console or API; for olyvr.ai or cielara-dev.net,"
+    echo "  a PR to xfabric-sec/dns, applied on merge). It must be public, and point straight at the server: on"
+    echo "  Cloudflare, \"DNS only\" (grey cloud), not proxied. The VM waits 15 minutes for it."
+    [ -z "$now" ] || echo "  It resolves to $now now; replace that with $ip only."
+    echo "  Check with: dig +short @1.1.1.1 $DOMAIN    then run the apply below."
   fi
+  # CAA: the closest name with CAA records decides which authorities may issue; Let's Encrypt must be one.
+  name=$DOMAIN
+  while [[ $name == *.* ]]; do
+    caa=$(dig +short @1.1.1.1 CAA "$name")
+    if [ -n "$caa" ]; then
+      grep -qi 'issue "letsencrypt.org' <<<"$caa" \
+        || echo "WARNING: the CAA records of $name don't allow Let's Encrypt; add: $name CAA 0 issue \"letsencrypt.org\""
+      break
+    fi
+    name=${name#*.}
+  done
 fi
 
 cat <<EOF
