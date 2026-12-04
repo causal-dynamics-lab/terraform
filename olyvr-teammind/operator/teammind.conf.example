@@ -1,4 +1,5 @@
-# One TeamMind server's settings, for teammind-prepare.sh and teammind-finish.sh.
+# One TeamMind server's settings on Google Cloud, for teammind-prepare.sh and teammind-finish.sh. On AWS, start from
+# teammind.conf.aws.example; Azure isn't scripted yet (azure/terraform.tfvars.example and the runbook).
 # Copy it next to the root it is for, as <cloud>/<name>.conf (git-ignored), and fill it in:
 #
 #   cp operator/teammind.conf.example gcp/teammind.conf && $EDITOR gcp/teammind.conf
@@ -7,16 +8,17 @@
 # Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
 # around =, and quote values with spaces.
 
-CLOUD=gcp                          # required: gcp or aws
+CLOUD=gcp                          # required
 NAME=teammind                      # required: the server's name (VM, firewall, state key); one per server
 
-# Google Cloud
+# Where the server runs, and its size. The values below are the Google Cloud defaults: change any of them, or
+# delete the line to take the default.
 PROJECT=                           # required on gcp: the project the server lives in
-REGION=us-east1                    # gcp or aws region
-ZONE=us-east1-b                    # gcp only
-# AWS: only where the region has no default VPC, a VPC and one of its public subnets
-VPC_ID=
-SUBNET_ID=
+REGION=us-east1                    # the region (gcloud compute regions list)
+ZONE=us-east1-b                    # gcp only: a zone in REGION (gcloud compute zones list --filter=region:us-east1)
+MACHINE_TYPE=e2-standard-2         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: e2-standard-4
+DISK_GB=50                         # boot disk (pd-balanced), holds the database and the local backup sets
+VPC_CIDR=10.80.0.0/16              # the network made for the server; its first /24 is the server's subnet
 
 # Buckets (made if missing). Defaults: <name>-tfstate, <name>-teammind-backups, <name>-teammind-bundles
 STATE_BUCKET=
@@ -24,7 +26,9 @@ BACKUP_BUCKET=
 BUNDLE_BUCKET=
 
 # The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release)
-MEMORY_RUN=                        # required, unless ARTIFACTS, ARTIFACTS_SHA256 and MEMORY_RELEASE are set
+MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
+                                   # and on reruns the run staged then. For a newer release: set it, or delete
+                                   # <name>.bundle.tfvars
 OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 
@@ -33,10 +37,12 @@ LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
 LLM_MODEL=gpt-6-luna
 LLM_KEY_SECRET=teammind-llm-key    # the secret's name; if it doesn't exist, the script asks for the key
 
-# TLS: self_signed, letsencrypt (needs DOMAIN and ACME_EMAIL) or provided (needs TLS_SECRET)
+# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN. No domain yet? Set self_signed (each
+# colleague's Olyvr pins the gate's own certificate on first connect) and switch later (runbook, "Change a running
+# server"). provided: a certificate you have, in TLS_SECRET
 TLS_MODE=letsencrypt
-DOMAIN=                            # for example teammind.olyvr.ai
-ACME_EMAIL=
+DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
+ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
 DNS_ZONE=                          # a zone this cloud account manages; empty when DNS lives elsewhere (xfabric-sec/dns)
 TLS_SECRET=
 
@@ -54,7 +60,6 @@ BREAKGLASS_RECIPIENT=              # age1… public key; empty: made at ~/teammi
 BACKUP_ENV=                        # the backups root's state key; default: NAME
 
 GRAFANA_SECRET=                    # optional: the Grafana Cloud connection secret (runbook, Monitoring)
-MACHINE_TYPE=                      # default: e2-standard-2 on gcp, t3.large on aws
 
 # teammind-finish.sh: 1 to open the server's Olyvr in a browser through an ssh tunnel (runbook, step 7)
 BROWSER_SESSION=0

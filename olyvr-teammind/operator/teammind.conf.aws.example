@@ -1,0 +1,71 @@
+# One TeamMind server's settings on AWS, for teammind-prepare.sh and teammind-finish.sh. The Google Cloud file is
+# teammind.conf.example; Azure isn't scripted yet (azure/terraform.tfvars.example and the runbook).
+# Copy it next to the root it is for, as aws/<name>.conf (git-ignored), and fill it in:
+#
+#   cp operator/teammind.conf.aws.example aws/teammind.conf && $EDITOR aws/teammind.conf
+#   aws sso login --profile <profile> && export AWS_PROFILE=<profile>
+#   operator/teammind-prepare.sh aws/teammind.conf
+#
+# Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
+# around =, and quote values with spaces.
+
+CLOUD=aws                          # required
+NAME=teammind                      # required: the server's name (instance, security group, state key); one per server
+
+# Where the server runs, and its size. The values below are the AWS defaults: change any of them, or delete the line
+# to take the default. PROJECT and ZONE are Google Cloud settings and aren't used here.
+REGION=us-east-1                   # the region (aws ec2 describe-regions --query 'Regions[].RegionName')
+MACHINE_TYPE=t3.large              # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: t3.xlarge
+DISK_GB=50                         # root volume (gp3), holds the database and the local backup sets
+VPC_CIDR=10.80.0.0/16              # the VPC made for the server, <name>-vpc; its first /24 is the server's public subnet
+
+# An existing VPC instead of one made for the server (VPC_CIDR is then not used). SUBNET_ID: one of its public
+# subnets (routed to an internet gateway); empty picks one of its subnets.
+VPC_ID=
+SUBNET_ID=
+
+# S3 buckets (made if missing, private; the state bucket versioned). Defaults: <name>-tfstate,
+# <name>-teammind-backups, <name>-teammind-bundles. S3 names are global: set your own if one is taken.
+STATE_BUCKET=
+BACKUP_BUCKET=
+BUNDLE_BUCKET=
+
+# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release)
+MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
+                                   # and on reruns the run staged then. For a newer release: set it, or delete
+                                   # <name>.bundle.tfvars
+OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
+OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
+
+# The model: an OpenAI-compatible endpoint and a model id it lists
+LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
+LLM_MODEL=gpt-6-luna
+LLM_KEY_SECRET=teammind-llm-key    # a Secrets Manager secret in REGION; if it doesn't exist, the script asks for the key
+
+# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN. No domain yet? Set self_signed (each
+# colleague's Olyvr pins the gate's own certificate on first connect) and switch later (runbook, "Change a running
+# server"). provided: a certificate you have, in TLS_SECRET
+TLS_MODE=letsencrypt
+DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
+ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
+DNS_ZONE=                          # a Route 53 hosted zone in this account (its name, such as olyvr.ai); empty when
+                                   # DNS lives elsewhere (xfabric-sec/dns)
+TLS_SECRET=                        # only with provided: a Secrets Manager secret holding the PEM key, then the chain
+
+# Who may reach what. ADMIN_CIDRS defaults to this machine's public address (behind WARP, list every egress address)
+ADMIN_CIDRS=
+READER_CIDRS="0.0.0.0/0"           # space-separated
+ALLOW_PUBLIC_READERS=true          # needed for 0.0.0.0/0: the reader token is then the only lock
+
+# ssh, as the ubuntu user. Default: ~/.ssh/id_ed25519.pub, else ~/.ssh/id_rsa.pub
+SSH_PUBLIC_KEY_FILE=
+
+# Backups are encrypted to your age key and a break-glass key kept offline.
+AGE_KEY=~/.config/teammind/age.key # made if missing
+BREAKGLASS_RECIPIENT=              # age1… public key; empty: made at ~/teammind-backup-breakglass.key (move it offline)
+BACKUP_ENV=                        # the backups root's state key; default: NAME
+
+GRAFANA_SECRET=                    # optional: a Secrets Manager secret with the Grafana Cloud connection (runbook, Monitoring)
+
+# teammind-finish.sh: 1 to open the server's Olyvr in a browser through an ssh tunnel (runbook, step 7)
+BROWSER_SESSION=0
