@@ -14,7 +14,7 @@ name = "teammind" # the server's name: the resource group (when resource_group i
 
 # ---------- Azure ----------
 subscription_id = ""             # required: az account show --query id -o tsv
-location        = "centralindia" # az account list-locations -o table
+location        = "eastus2"      # az account list-locations -o table
 resource_group  = ""             # an existing resource group for the server; empty makes one named after name
 
 key_vault                = "" # required: the Key Vault (RBAC mode) holding the named secrets below

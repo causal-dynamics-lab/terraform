@@ -23,7 +23,7 @@ variable "subscription_id" {
 
 variable "location" {
   type    = string
-  default = "centralindia"
+  default = "eastus2"
 }
 
 variable "key_vault" {

@@ -9,6 +9,6 @@
 
 subscription_id = "" # required: az account show --query id -o tsv
 resource_group  = "" # required: an existing resource group for the storage account
-location        = "centralindia"
+location        = "eastus2"
 storage_account = ""                 # required: globally unique, 3-24 lowercase letters and digits, such as teammindbackups
 name            = "teammind-backups" # the container
