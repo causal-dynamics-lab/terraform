@@ -82,7 +82,8 @@ tar -tzf "$memory" reasonara-memory/pyproject.toml >/dev/null 2>&1 \
   || { echo "$memory isn't a Memory API release archive (no reasonara-memory/pyproject.toml)" >&2; exit 1; }
 
 # Olyvr-<version>-x86_64.AppImage and reasonara-memory-<tag>[-<platform>].tar.gz, as the workflows name them.
-memory_tag=$(basename "$memory" | sed -n 's/^reasonara-memory-\(v[^-]*\(-[a-z]*\.[0-9]*\)\{0,1\}\).*\.tar\.gz$/\1/p')
+# The same pattern as teammind-prepare.sh's MEMORY_ARCHIVE check: a name it doesn't match is refused, not guessed at.
+memory_tag=$(basename "$memory" | sed -nE 's/^reasonara-memory-(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)(-(linux|windows|macos)-[a-z0-9_]+)?\.tar\.gz$/\1/p')
 [ -n "$memory_tag" ] || { echo "can't read the release tag from $(basename "$memory") (reasonara-memory-<tag>-<platform>.tar.gz)" >&2; exit 1; }
 files="reasonara-memory.tar.gz teammind-tools.tar.gz BUNDLE"
 version=""
