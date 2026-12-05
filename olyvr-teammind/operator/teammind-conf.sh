@@ -23,16 +23,23 @@ if [ "$CLOUD" = azure ]; then
   # Storage accounts and Key Vaults have global names: storage 3-24 lowercase letters and digits, a vault 3-24 letters,
   # digits and -. The defaults derive them from NAME; set your own if one is taken.
   n=${NAME//-/}
-  RESOURCE_GROUP=${RESOURCE_GROUP:-$NAME}
-  STATE_RESOURCE_GROUP=${STATE_RESOURCE_GROUP:-$RESOURCE_GROUP}
+  # RESOURCE_GROUP holds the server (VM, network, IP). Empty: the server root makes and owns one named NAME, as a
+  # hand-applied server with resource_group = "" does. What must outlive the server (state, vault, backups, bundle)
+  # goes in DATA_RESOURCE_GROUP, so deleting the server's group never takes the backups with it.
+  RESOURCE_GROUP=${RESOURCE_GROUP:-}
+  DATA_RESOURCE_GROUP=${DATA_RESOURCE_GROUP:-$NAME-data}
+  [ "$DATA_RESOURCE_GROUP" != "${RESOURCE_GROUP:-$NAME}" ] \
+    || die "DATA_RESOURCE_GROUP must differ from the server's resource group: deleting that one would take the backups"
+  STATE_RESOURCE_GROUP=${STATE_RESOURCE_GROUP:-$DATA_RESOURCE_GROUP}
   STATE_STORAGE_ACCOUNT=${STATE_STORAGE_ACCOUNT:-${n:0:19}state}
   STATE_CONTAINER=${STATE_CONTAINER:-tfstate}
-  KEY_VAULT=${KEY_VAULT:-${NAME:0:21}-kv}
-  KEY_VAULT_RESOURCE_GROUP=${KEY_VAULT_RESOURCE_GROUP:-$RESOURCE_GROUP}
-  BACKUP_RESOURCE_GROUP=${BACKUP_RESOURCE_GROUP:-$RESOURCE_GROUP}
+  kv=${NAME:0:21}; while [[ $kv == *- ]]; do kv=${kv%-}; done
+  KEY_VAULT=${KEY_VAULT:-$kv-kv}
+  KEY_VAULT_RESOURCE_GROUP=${KEY_VAULT_RESOURCE_GROUP:-$DATA_RESOURCE_GROUP}
+  BACKUP_RESOURCE_GROUP=${BACKUP_RESOURCE_GROUP:-$DATA_RESOURCE_GROUP}
   BACKUP_STORAGE_ACCOUNT=${BACKUP_STORAGE_ACCOUNT:-${n:0:18}backup}
   BACKUP_BUCKET=${BACKUP_BUCKET:-teammind-backups}          # the container
-  BUNDLE_RESOURCE_GROUP=${BUNDLE_RESOURCE_GROUP:-$RESOURCE_GROUP}
+  BUNDLE_RESOURCE_GROUP=${BUNDLE_RESOURCE_GROUP:-$BACKUP_RESOURCE_GROUP}   # as the root's artifacts_resource_group
   BUNDLE_STORAGE_ACCOUNT=${BUNDLE_STORAGE_ACCOUNT:-${n:0:18}bundle}
   BUNDLE_BUCKET=${BUNDLE_BUCKET:-teammind}                   # the container
   for a in "$STATE_STORAGE_ACCOUNT" "$BACKUP_STORAGE_ACCOUNT" "$BUNDLE_STORAGE_ACCOUNT"; do
@@ -72,7 +79,7 @@ AGE_KEY=${AGE_KEY/#\~/$HOME}
 case $CLOUD in gcp) MACHINE_TYPE=${MACHINE_TYPE:-e2-standard-2} ;; aws) MACHINE_TYPE=${MACHINE_TYPE:-t3.large} ;;
   azure) MACHINE_TYPE=${MACHINE_TYPE:-Standard_B2ms} ;; esac
 GATE_PORT=${GATE_PORT:-8013}
-[[ $GATE_PORT =~ ^[1-9][0-9]{0,4}$ ]] || die "GATE_PORT is a port number"
+[[ $GATE_PORT =~ ^[1-9][0-9]{0,4}$ ]] && [ "$GATE_PORT" -le 65535 ] || die "GATE_PORT is a port number, 1-65535"
 SSH_USER=${SSH_USER:-ubuntu}
 DISK_GB=${DISK_GB:-50}
 VPC_CIDR=${VPC_CIDR:-10.80.0.0/16}

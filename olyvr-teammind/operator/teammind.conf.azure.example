@@ -10,9 +10,9 @@
 # around =, and quote values with spaces.
 #
 # teammind-prepare.sh makes what is missing: the resource groups, the state and bundle storage accounts, the Key Vault
-# (RBAC mode), and the backup account through azure/backups/. On what it makes it gives your login the data roles it
-# needs (Storage Blob Data Contributor, Key Vault Secrets Officer), which takes Owner or User Access Administrator on
-# the resource group or subscription.
+# (RBAC mode), and the backup account through azure/backups/. It uses them with your login; where that lacks a data
+# role (Storage Blob Data Contributor, Key Vault Secrets Officer), it gives it to your user, which takes Owner or User
+# Access Administrator. Logged in as a service principal, give it those roles yourself.
 
 CLOUD=azure                        # required
 NAME=teammind                      # required: the server's name (VM, NSG, vnet, state key); one per server
@@ -21,14 +21,17 @@ NAME=teammind                      # required: the server's name (VM, NSG, vnet,
 # line to take the default. PROJECT and ZONE are Google Cloud settings and aren't used here.
 SUBSCRIPTION_ID=                   # empty: az login's current subscription (az account show)
 REGION=eastus2                     # the location (az account list-locations -o table)
-RESOURCE_GROUP=                    # the server's resource group, made if missing; default: NAME
+RESOURCE_GROUP=                    # the server's resource group (VM, network, IP), made if missing. Empty: the
+                                   # server root makes and owns one named NAME
+DATA_RESOURCE_GROUP=               # what must outlive the server: state, vault, backups, bundle; default: <NAME>-data.
+                                   # Never the server's group: deleting that one would take the backups
 MACHINE_TYPE=Standard_B2ms         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms
 DISK_GB=50                         # OS disk (StandardSSD), holds the database and the local backup sets
 VPC_CIDR=10.80.0.0/16              # the vnet made for the server, <name>-vnet; its first /24 is the server's subnet
 
 # Storage account and Key Vault names are global (storage: 3-24 lowercase letters and digits; vault: 3-24 letters,
-# digits and -). The defaults derive them from NAME without its dashes; set your own if one is taken. Each resource
-# group below defaults to RESOURCE_GROUP.
+# digits and -). The defaults derive them from NAME without its dashes; set your own if one is taken. The resource
+# groups below default to DATA_RESOURCE_GROUP (the bundle's to BACKUP_RESOURCE_GROUP).
 STATE_STORAGE_ACCOUNT=             # Terraform state, versioned; default: <name>state
 STATE_RESOURCE_GROUP=
 STATE_CONTAINER=tfstate

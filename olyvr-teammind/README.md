@@ -50,9 +50,11 @@ terraform apply -var-file=<name>.tfvars
 On AWS, start from `operator/teammind.conf.aws.example` (its defaults are AWS's: `us-east-1`, `t3.large`, Secrets
 Manager, Route 53) and use `aws/` in place of `gcp/`. On Azure, start from `operator/teammind.conf.azure.example`
 (`eastus2`, `Standard_B2ms`, Key Vault) and use `azure/`; `az login` first. There the script also makes the resource
-groups, the state and bundle storage accounts and the Key Vault (RBAC mode) when they are missing, and gives your
-login Storage Blob Data Contributor on those accounts and Key Vault Secrets Officer on the vault (which takes Owner or
-User Access Administrator); the backup account comes from `azure/backups/` as on the other clouds. Storage account and
+groups, the state and bundle storage accounts and the Key Vault (RBAC mode) when they are missing, and when your login
+lacks Storage Blob Data Contributor on those accounts or Key Vault Secrets Officer on the vault, gives it to your user
+(which takes Owner or User Access Administrator); the backup account comes from `azure/backups/` as on the other
+clouds. State, vault, backups and bundle go in `<NAME>-data`, apart from the server's own group, so deleting the
+server's group never takes the backups. Storage account and
 vault names are global: the defaults derive them from `NAME`.
 
 `teammind-prepare.sh` checks your tools and cloud login (`gcloud auth login` plus `gcloud auth application-default

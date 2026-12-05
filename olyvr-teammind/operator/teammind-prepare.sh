@@ -47,8 +47,9 @@ else
     SUBSCRIPTION_ID=$(az account show --query id -o tsv)
   fi
   echo "subscription: $(az account show --query name -o tsv) ($SUBSCRIPTION_ID)"
-  # Your Entra ID user, for the data roles below. A service principal login has none: give it those roles yourself.
-  ME=$(az ad signed-in-user show --query id -o tsv 2>/dev/null) || die "can't read your Entra ID user (az ad signed-in-user show)"
+  # Your Entra ID user, to give it the data roles below when it lacks them. A service principal or managed identity
+  # has none here: give it those roles yourself; the script then only checks them.
+  ME=$(az ad signed-in-user show --query id -o tsv 2>/dev/null) || ME=""
 fi
 [ "$need_gh" = 0 ] || gh auth status >/dev/null 2>&1 \
   || die "run: gh auth login ($gh_for)"
@@ -72,12 +73,23 @@ if [ "$CLOUD" = azure ]; then
     if az group show -n "$g" >/dev/null 2>&1; then echo "resource group $g exists"
     else echo "making resource group $g"; az group create -n "$g" -l "$REGION" -o none; fi
   done
-  # A data role for your login on a resource, once. New ones take a minute or two to apply: the callers retry.
-  grant() {
-    [ -z "$(az role assignment list --assignee "$ME" --role "$1" --scope "$2" --include-inherited --query '[0].id' -o tsv)" ] \
-      || return 0
-    echo "giving you $1 on ${2##*/}"
-    az role assignment create --assignee-object-id "$ME" --assignee-principal-type User --role "$1" --scope "$2" -o none
+  # Run a data-plane command ($3...) that needs role $1 on resource $2. Tried first as you are, so a role you already
+  # have (directly, through a group, or inherited) is used as is; only when it fails is the role given to your user
+  # (that takes Owner or User Access Administrator), then the command retried while the role applies (up to 5 minutes).
+  with_role() {
+    local role=$1 scope=$2 i; shift 2
+    "$@" -o none 2>/dev/null && return 0
+    if [ -n "$ME" ]; then
+      echo "giving you $role on ${scope##*/}"
+      az role assignment create --assignee-object-id "$ME" --assignee-principal-type User --role "$role" \
+        --scope "$scope" -o none || echo "couldn't give you $role on ${scope##*/}: ask an Owner for it"
+    fi
+    for i in $(seq 30); do
+      [ "$i" != 1 ] || echo "waiting for $role on ${scope##*/} (up to 5 minutes)"
+      sleep 10
+      "$@" -o none 2>/dev/null && return 0
+    done
+    die "your login still can't use ${scope##*/}: it needs $role there; rerun once it has"
   }
   # A private storage account and a container in it, read and written with your login. $4=versioned
   storage_account() {
@@ -92,14 +104,8 @@ if [ "$CLOUD" = azure ]; then
       [ "${4:-}" != versioned ] || az storage account blob-service-properties update -n "$1" -g "$2" \
         --enable-versioning true -o none
     fi
-    grant "Storage Blob Data Contributor" "$(az storage account show -n "$1" -g "$2" --query id -o tsv)"
-    local i
-    for i in $(seq 30); do
-      az storage container create -n "$3" --account-name "$1" --auth-mode login -o none 2>/dev/null && return 0
-      [ "$i" != 1 ] || echo "waiting for the role to apply before making container $3 (up to 5 minutes)"
-      sleep 10
-    done
-    die "can't make container $3 in $1 with your login: rerun in a minute"
+    with_role "Storage Blob Data Contributor" "$(az storage account show -n "$1" -g "$2" --query id -o tsv)" \
+      az storage container create -n "$3" --account-name "$1" --auth-mode login
   }
 fi
 
@@ -264,13 +270,8 @@ if [ "$CLOUD" = azure ]; then
   fi
   [ "$(az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" --query properties.enableRbacAuthorization -o tsv)" = true ] \
     || die "Key Vault $KEY_VAULT uses access policies; the server's identity is granted by RBAC: use a vault in RBAC mode"
-  grant "Key Vault Secrets Officer" "$(az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" --query id -o tsv)"
-  for i in $(seq 30); do
-    az keyvault secret list --vault-name "$KEY_VAULT" --maxresults 1 -o none 2>/dev/null && break
-    [ "$i" != 1 ] || echo "waiting for the role to apply on $KEY_VAULT (up to 5 minutes)"
-    [ "$i" != 30 ] || die "can't read secrets in $KEY_VAULT with your login: rerun in a minute"
-    sleep 10
-  done
+  with_role "Key Vault Secrets Officer" "$(az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" --query id -o tsv)" \
+    az keyvault secret list --vault-name "$KEY_VAULT" --maxresults 1
 fi
 read_key() {
   case $CLOUD in
