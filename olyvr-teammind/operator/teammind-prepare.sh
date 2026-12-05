@@ -88,9 +88,10 @@ if [ "$CLOUD" = azure ]; then
       echo "making storage account $1"
       az storage account create -n "$1" -g "$2" -l "$REGION" --sku Standard_LRS --kind StorageV2 \
         --min-tls-version TLS1_2 --allow-blob-public-access false -o none
+      # Only on an account made here: an existing one (a shared state account, say) keeps its settings.
+      [ "${4:-}" != versioned ] || az storage account blob-service-properties update -n "$1" -g "$2" \
+        --enable-versioning true -o none
     fi
-    [ "${4:-}" != versioned ] || az storage account blob-service-properties update -n "$1" -g "$2" \
-      --enable-versioning true -o none
     grant "Storage Blob Data Contributor" "$(az storage account show -n "$1" -g "$2" --query id -o tsv)"
     local i
     for i in $(seq 30); do
