@@ -1,3 +1,6 @@
 # Each operator's backend settings (bucket names); the .example files are kept.
 backend.hcl
 *.tfplan
+# Per-server backend files elsewhere: *.backend.hcl, in case one is named so instead of <name>.backend.tfvars
+*.backend.hcl
+!*.backend.hcl.example
