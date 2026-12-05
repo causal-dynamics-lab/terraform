@@ -9,23 +9,25 @@
 #   cp operator/teammind.conf.azure.example azure/teammind.conf && $EDITOR azure/teammind.conf
 #   az login && az account set --subscription <id>
 #
-# Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
-# around =, and quote values with spaces.
+# Nothing fills in defaults on Azure: a value missing from the tfvars falls back to azure/variables.tf, and some
+# variables have no default there or one a TeamMind server can't run with. So the values shown are what to carry
+# over: keep every line, change what you need. A line marked "required" must reach the tfvars, and an empty one needs
+# your value. It is read by bash: no spaces around =, and quote values with spaces.
 
 CLOUD=azure                        # required
 NAME=teammind                      # required: the server's name (resource group, VM, NSG, vnet, state key); one per server [name]
 
-# Where the server runs, and its size. The values below are the Azure defaults: change any of them, or delete the
-# line to take the default. PROJECT and ZONE are Google Cloud settings and aren't used here.
+# Where the server runs, and its size. PROJECT and ZONE are Google Cloud settings and aren't used here.
 SUBSCRIPTION_ID=                   # required: az account show --query id -o tsv [subscription_id]
 REGION=centralindia                # the location (az account list-locations -o table) [location]
 RESOURCE_GROUP=                    # an existing resource group for the server; empty: one named NAME is made [resource_group]
-MACHINE_TYPE=Standard_B2ms         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms [machine_type]
+MACHINE_TYPE=Standard_B2ms         # required (no default in azure/variables.tf): 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms [machine_type]
 DISK_GB=50                         # OS disk (StandardSSD), holds the database and the local backup sets [disk_gb]
 VPC_CIDR=10.80.0.0/16              # the vnet made for the server, <name>-vnet; its first /24 is the server's subnet [vpc_cidr]
 
 # Terraform state: a container in a storage account, read with your Entra ID login (Storage Blob Data Contributor).
-# Goes in azure/<name>.backend.hcl (from azure/backend.hcl.example), key olyvr-teammind/azure/<NAME>.tfstate
+# Goes in azure/<name>.backend.tfvars (from azure/backend.hcl.example; *.tfvars is git-ignored, like gcp/ and aws/),
+# key olyvr-teammind/azure/<NAME>.tfstate; terraform init -backend-config=<name>.backend.tfvars
 STATE_STORAGE_ACCOUNT=             # required: 3-24 lowercase letters and digits, global [storage_account_name]
 STATE_RESOURCE_GROUP=              # required: its resource group [resource_group_name]
 STATE_CONTAINER=tfstate            # [container_name]
@@ -57,9 +59,10 @@ OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the 
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 
 # The model: an OpenAI-compatible endpoint and a model id it lists
-LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1          # [llm_base_url]
-LLM_MODEL=gpt-6-luna                                                 # [llm_model]
-LLM_KEY_SECRET=teammind-llm-key    # a secret in KEY_VAULT holding the endpoint's API key [llm_key_secret]
+LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1          # required (no default) [llm_base_url]
+LLM_MODEL=gpt-6-luna                                                 # required (no default) [llm_model]
+LLM_KEY_SECRET=teammind-llm-key    # required: a secret in KEY_VAULT holding the endpoint's API key; the variable's
+                                   # default is "" (no key), which only an endpoint without auth works with [llm_key_secret]
 
 # TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN; its A record must point at the server's
 # address before the VM asks for the certificate. No domain yet? Set self_signed (each colleague's Olyvr pins the
@@ -76,17 +79,19 @@ TLS_SECRET=                        # only with provided: a secret in KEY_VAULT h
 # Who may reach what. Azure has no IAP: ssh and the readiness check come straight from ADMIN_CIDRS (behind WARP,
 # list every egress address)
 ADMIN_CIDRS=                       # required, space-separated [admin_cidrs]
-READER_CIDRS="0.0.0.0/0"           # space-separated [reader_cidrs]
-ALLOW_PUBLIC_READERS=true          # needed for 0.0.0.0/0: the reader token is then the only lock [allow_public_readers]
+READER_CIDRS="0.0.0.0/0"           # required (no default), space-separated [reader_cidrs]
+ALLOW_PUBLIC_READERS=true          # required with 0.0.0.0/0 (the variable's default is false): the reader token is
+                                   # then the only lock [allow_public_readers]
+GATE_PORT=8013                     # the gate's port [gate_port]
 
-# ssh, as the ubuntu user. Default: ~/.ssh/id_ed25519.pub, else ~/.ssh/id_rsa.pub [ssh_public_key, ready_private_key_file]
-SSH_PUBLIC_KEY_FILE=
+# ssh. The tfvars take the key itself, not the path: ssh_public_key = the one line in SSH_PUBLIC_KEY_FILE
+# (cat it), ready_private_key_file = the same path without .pub (empty: ssh-agent holds it)
+SSH_USER=ubuntu                    # [ssh_user]
+SSH_PUBLIC_KEY_FILE=               # required (no default), such as ~/.ssh/id_ed25519.pub
 
-# Backups are encrypted to your age key and a break-glass key kept offline [backup_age_recipients]
+# Backups are encrypted to your age key and a break-glass key kept offline. The tfvars take public keys only:
+# backup_age_recipients = ["<age-keygen -y AGE_KEY>", "<BREAKGLASS_RECIPIENT>"], never the private key file
 AGE_KEY=~/.config/teammind/age.key # make with age-keygen if missing
 BREAKGLASS_RECIPIENT=              # required: age1… public key of the break-glass key (keep its private half offline)
 
 GRAFANA_SECRET=                    # optional: a secret in KEY_VAULT with the Grafana Cloud connection (runbook, Monitoring) [grafana_secret]
-
-# 1 to open the server's Olyvr in a browser through an ssh tunnel (runbook, step 7)
-BROWSER_SESSION=0
