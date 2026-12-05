@@ -21,3 +21,6 @@ cielara-creds.json
 .terraform-*/
 olyvr-teammind/*/*.conf
 *.tfvars.bak
+
+# Python bytecode (operator/teammind-unpack.py)
+__pycache__/

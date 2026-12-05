@@ -1,5 +1,5 @@
 # One TeamMind server's settings on Google Cloud, for teammind-prepare.sh and teammind-finish.sh. On AWS, start from
-# teammind.conf.aws.example; Azure isn't scripted yet (azure/terraform.tfvars.example and the runbook).
+# teammind.conf.aws.example; on Azure, which isn't scripted yet, teammind.conf.azure.example.
 # Copy it next to the root it is for, as <cloud>/<name>.conf (git-ignored), and fill it in:
 #
 #   cp operator/teammind.conf.example gcp/teammind.conf && $EDITOR gcp/teammind.conf
