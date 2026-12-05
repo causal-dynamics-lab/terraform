@@ -79,7 +79,7 @@ AGE_KEY=${AGE_KEY/#\~/$HOME}
 case $CLOUD in gcp) MACHINE_TYPE=${MACHINE_TYPE:-e2-standard-2} ;; aws) MACHINE_TYPE=${MACHINE_TYPE:-t3.large} ;;
   azure) MACHINE_TYPE=${MACHINE_TYPE:-Standard_B2ms} ;; esac
 GATE_PORT=${GATE_PORT:-8013}
-[[ $GATE_PORT =~ ^[1-9][0-9]{0,4}$ ]] && [ "$GATE_PORT" -le 65535 ] || die "GATE_PORT is a port number, 1-65535"
+[[ $GATE_PORT =~ ^[1-9][0-9]{0,4}$ && $GATE_PORT -le 65535 ]] || die "GATE_PORT is a port number, 1-65535"
 SSH_USER=${SSH_USER:-ubuntu}
 DISK_GB=${DISK_GB:-50}
 VPC_CIDR=${VPC_CIDR:-10.80.0.0/16}
