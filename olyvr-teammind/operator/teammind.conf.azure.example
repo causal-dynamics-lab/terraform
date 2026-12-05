@@ -19,7 +19,7 @@ NAME=teammind                      # required: the server's name (resource group
 
 # Where the server runs, and its size. PROJECT and ZONE are Google Cloud settings and aren't used here.
 SUBSCRIPTION_ID=                   # required: az account show --query id -o tsv [subscription_id]
-REGION=centralindia                # the location (az account list-locations -o table) [location]
+REGION=eastus                      # the location (az account list-locations -o table); the root's own default is centralindia [location]
 RESOURCE_GROUP=                    # an existing resource group for the server; empty: one named NAME is made [resource_group]
 MACHINE_TYPE=Standard_B2ms         # required (no default in azure/variables.tf): 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms [machine_type]
 DISK_GB=50                         # OS disk (StandardSSD), holds the database and the local backup sets [disk_gb]
