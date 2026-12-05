@@ -35,6 +35,10 @@ case $TLS_MODE in
   self_signed) ;;
   *) die "TLS_MODE is letsencrypt, self_signed or provided" ;;
 esac
+MEMORY_ARCHIVE=${MEMORY_ARCHIVE:-}
+MEMORY_ARCHIVE=${MEMORY_ARCHIVE/#\~/$HOME}   # the file itself is teammind-prepare.sh's business, not finish's
+[[ -z $MEMORY_ARCHIVE || -z ${MEMORY_RUN:-} ]] || die "set MEMORY_RUN or MEMORY_ARCHIVE, not both"
+[[ -z $MEMORY_ARCHIVE || -z ${ARTIFACTS:-} ]] || die "set ARTIFACTS or MEMORY_ARCHIVE, not both"
 READER_CIDRS=${READER_CIDRS:-}
 ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}
