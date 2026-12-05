@@ -58,7 +58,7 @@ variable "servers" {
 variable "probes" {
   description = "Synthetic Monitoring public probes that call each gate, by name. Their addresses must be inside the server's reader_cidrs."
   type        = list(string)
-  default     = ["Mumbai", "Singapore", "Frankfurt"]
+  default     = ["NorthVirginia", "Ohio", "Oregon"]
 }
 
 variable "check_job" {

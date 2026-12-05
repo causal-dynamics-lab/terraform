@@ -5,10 +5,10 @@
 #   terraform init -backend-config=backend.hcl
 #   terraform apply -var-file=teammind.tfvars
 #
-# The server root's backup_bucket is then https://<storage_account>.blob.core.windows.net/<name>.
+# The server root's backup_bucket is then <name>, and backup_storage_account <storage_account>.
 
 subscription_id = "" # required: az account show --query id -o tsv
 resource_group  = "" # required: an existing resource group for the storage account
-location        = "centralindia"
+location        = "eastus2"
 storage_account = ""                 # required: globally unique, 3-24 lowercase letters and digits, such as teammindbackups
 name            = "teammind-backups" # the container

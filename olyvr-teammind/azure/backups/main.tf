@@ -27,7 +27,7 @@ variable "resource_group" {
 
 variable "location" {
   type    = string
-  default = "centralindia"
+  default = "eastus2"
 }
 
 variable "storage_account" {

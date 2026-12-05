@@ -1,97 +1,99 @@
-# One TeamMind server's settings on Azure. The Google Cloud file is teammind.conf.example, AWS's
-# teammind.conf.aws.example.
-#
-# teammind-prepare.sh and teammind-finish.sh don't run Azure yet: they refuse CLOUD=azure. Until they do, fill this
-# in to keep the server's settings in one place, then copy each value into azure/<name>.tfvars (from
-# azure/terraform.tfvars.example; the variable each line becomes is in [brackets]) and apply by hand (README, "Apply").
-# Copy it next to the root it is for, as azure/<name>.conf (git-ignored):
+# One TeamMind server's settings on Azure, for teammind-prepare.sh and teammind-finish.sh. The Google Cloud file is
+# teammind.conf.example, AWS's teammind.conf.aws.example.
+# Copy it next to the root it is for, as azure/<name>.conf (git-ignored), and fill it in:
 #
 #   cp operator/teammind.conf.azure.example azure/teammind.conf && $EDITOR azure/teammind.conf
-#   az login && az account set --subscription <id>
+#   az login
+#   operator/teammind-prepare.sh azure/teammind.conf
 #
-# Nothing fills in defaults on Azure: a value missing from the tfvars falls back to azure/variables.tf, and some
-# variables have no default there or one a TeamMind server can't run with. So the values shown are what to carry
-# over: keep every line, change what you need. A line marked "required" must reach the tfvars, and an empty one needs
-# your value. It is read by bash: no spaces around =, and quote values with spaces.
+# Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
+# around =, and quote values with spaces.
+#
+# teammind-prepare.sh makes what is missing: the resource groups, the state and bundle storage accounts, the Key Vault
+# (RBAC mode), and the backup account through azure/backups/. It uses them with your login; where that lacks a data
+# role (Storage Blob Data Contributor, Key Vault Secrets Officer), it gives it to your user, which takes Owner or User
+# Access Administrator. Logged in as a service principal, give it those roles yourself.
 
 CLOUD=azure                        # required
-NAME=teammind                      # required: the server's name (resource group, VM, NSG, vnet, state key); one per server [name]
+NAME=teammind                      # required: the server's name (VM, NSG, vnet, state key); one per server
 
-# Where the server runs, and its size. PROJECT and ZONE are Google Cloud settings and aren't used here.
-SUBSCRIPTION_ID=                   # required: az account show --query id -o tsv [subscription_id]
-REGION=centralindia                # the location (az account list-locations -o table) [location]
-RESOURCE_GROUP=                    # an existing resource group for the server; empty: one named NAME is made [resource_group]
-MACHINE_TYPE=Standard_B2ms         # required (no default in azure/variables.tf): 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms [machine_type]
-DISK_GB=50                         # OS disk (StandardSSD), holds the database and the local backup sets [disk_gb]
-VPC_CIDR=10.80.0.0/16              # the vnet made for the server, <name>-vnet; its first /24 is the server's subnet [vpc_cidr]
+# Where the server runs, and its size. The values below are the Azure defaults: change any of them, or delete the
+# line to take the default. PROJECT and ZONE are Google Cloud settings and aren't used here.
+SUBSCRIPTION_ID=                   # empty: az login's current subscription (az account show)
+REGION=eastus2                     # the location (az account list-locations -o table)
+RESOURCE_GROUP=                    # the server's resource group (VM, network, IP), made if missing. Empty: the
+                                   # server root makes and owns one named NAME
+DATA_RESOURCE_GROUP=               # what must outlive the server: state, vault, backups, bundle; default: <NAME>-data.
+                                   # Never the server's group: deleting that one would take the backups
+MACHINE_TYPE=Standard_B2ms         # 2 vCPUs, 8 GB: Olyvr, the memory engine and a small PostgreSQL. More: Standard_B4ms
+DISK_GB=50                         # OS disk (StandardSSD), holds the database and the local backup sets
+VPC_CIDR=10.80.0.0/16              # the vnet made for the server, <name>-vnet; its first /24 is the server's subnet
 
-# Terraform state: a container in a storage account, read with your Entra ID login (Storage Blob Data Contributor).
-# Goes in azure/<name>.backend.tfvars (from azure/backend.hcl.example; *.tfvars is git-ignored, like gcp/ and aws/),
-# key olyvr-teammind/azure/<NAME>.tfstate; terraform init -backend-config=<name>.backend.tfvars
-STATE_STORAGE_ACCOUNT=             # required: 3-24 lowercase letters and digits, global [storage_account_name]
-STATE_RESOURCE_GROUP=              # required: its resource group [resource_group_name]
-STATE_CONTAINER=tfstate            # [container_name]
-
-# The Key Vault (RBAC mode) holding the secrets named below; the VM may read only those secrets
-KEY_VAULT=                         # required [key_vault]
-KEY_VAULT_RESOURCE_GROUP=          # required [key_vault_resource_group]
-
-# Backups: the storage account and container made by azure/backups/ (its terraform.tfvars.example). The VM writes
-# blobs there with its identity and can't delete them
-BACKUP_STORAGE_ACCOUNT=            # required: 3-24 lowercase letters and digits, global [backup_storage_account]
-BACKUP_RESOURCE_GROUP=             # required [backup_resource_group]
-BACKUP_BUCKET=teammind-backups     # the container [backup_bucket = https://<BACKUP_STORAGE_ACCOUNT>.blob.core.windows.net/<this>]
+# Storage account and Key Vault names are global (storage: 3-24 lowercase letters and digits; vault: 3-24 letters,
+# digits and -). The defaults derive them from NAME without its dashes; set your own if one is taken. The resource
+# groups below default to DATA_RESOURCE_GROUP (the bundle's to BACKUP_RESOURCE_GROUP).
+STATE_STORAGE_ACCOUNT=             # Terraform state, versioned; default: <name>state
+STATE_RESOURCE_GROUP=
+STATE_CONTAINER=tfstate
+KEY_VAULT=                         # holds the secrets named below; the VM may read only those; default: <NAME>-kv
+KEY_VAULT_RESOURCE_GROUP=
+BACKUP_STORAGE_ACCOUNT=            # made by azure/backups/; the VM writes blobs there and can't delete them; default: <name>backup
+BACKUP_RESOURCE_GROUP=
+BACKUP_BUCKET=teammind-backups     # the backup container
 BACKUP_ENV=                        # the backups root's state key; default: NAME
-
-# The bundle: a storage account of its own, not the backup one (that one expires blobs after 90 days). Stage with
-#   operator/teammind-stage.sh --memory-run <id> https://<BUNDLE_STORAGE_ACCOUNT>.blob.core.windows.net/<BUNDLE_BUCKET>/teammind
-# which prints artifacts, artifacts_sha256 and memory_release
-BUNDLE_STORAGE_ACCOUNT=            # required
-BUNDLE_RESOURCE_GROUP=             # empty: BACKUP_RESOURCE_GROUP [artifacts_resource_group]
-BUNDLE_BUCKET=teammind             # the container
+BUNDLE_STORAGE_ACCOUNT=            # the bundle, never the backup account (it expires blobs after 90 days); default: <name>bundle
+BUNDLE_RESOURCE_GROUP=             # also the account ARTIFACTS is in, when you set ARTIFACTS
+BUNDLE_BUCKET=teammind             # the bundle container
 
 # The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the
 # archive file Cielara sent you when you have no access to that repository
-MEMORY_RUN=                        # a run id
+MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
+                                   # and on reruns the run staged then. For a newer release: set it, or delete
+                                   # <name>.bundle.tfvars
 MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
                                    # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
-OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN) [olyvr_track]
+OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 
+# A bundle already staged (teammind-stage.sh printed these three), instead of staging one: for example the bundle
+# another server runs, so a backup from it restores here (teammind-restore refuses a set made by another Olyvr
+# version). Then set OLYVR_TRACK="" to install the bundle's AppImage.
+ARTIFACTS=                         # https://<account>.blob.core.windows.net/<container>/teammind/<track>-<version>
+ARTIFACTS_SHA256=
+MEMORY_RELEASE=                    # such as v0.4.0-beta.38
+
 # The model: an OpenAI-compatible endpoint and a model id it lists
-LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1          # required (no default) [llm_base_url]
-LLM_MODEL=gpt-6-luna                                                 # required (no default) [llm_model]
-LLM_KEY_SECRET=teammind-llm-key    # required: a secret in KEY_VAULT holding the endpoint's API key; the variable's
-                                   # default is "" (no key), which only an endpoint without auth works with [llm_key_secret]
+LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
+LLM_MODEL=gpt-6-luna
+LLM_KEY_SECRET=teammind-llm-key    # a secret in KEY_VAULT; if it doesn't exist, the script asks for the key
 
-# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN; its A record must point at the server's
-# address before the VM asks for the certificate. No domain yet? Set self_signed (each colleague's Olyvr pins the
-# gate's own certificate on first connect) and switch later (runbook, "Change a running server"). provided: a
-# certificate you have, in TLS_SECRET
-TLS_MODE=letsencrypt               # [tls_mode]
-DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai [domain]
-ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here [acme_email]
+# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN. No domain yet? Set self_signed (each
+# colleague's Olyvr pins the gate's own certificate on first connect) and switch later (runbook, "Change a running
+# server"). provided: a certificate you have, in TLS_SECRET
+TLS_MODE=letsencrypt
+DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
+ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
 DNS_ZONE=                          # an Azure DNS zone (its name, such as olyvr.ai); empty when DNS lives elsewhere
-                                   # (xfabric-sec/dns) [dns_zone]
-DNS_ZONE_RESOURCE_GROUP=           # the resource group of DNS_ZONE, when it is set [dns_zone_resource_group]
-TLS_SECRET=                        # only with provided: a secret in KEY_VAULT holding the PEM key, then the chain [tls_secret]
+                                   # (xfabric-sec/dns)
+DNS_ZONE_RESOURCE_GROUP=           # required with DNS_ZONE: its resource group
+TLS_SECRET=                        # only with provided: a secret in KEY_VAULT holding the PEM key, then the chain
 
-# Who may reach what. Azure has no IAP: ssh and the readiness check come straight from ADMIN_CIDRS (behind WARP,
-# list every egress address)
-ADMIN_CIDRS=                       # required, space-separated [admin_cidrs]
-READER_CIDRS="0.0.0.0/0"           # required (no default), space-separated [reader_cidrs]
-ALLOW_PUBLIC_READERS=true          # required with 0.0.0.0/0 (the variable's default is false): the reader token is
-                                   # then the only lock [allow_public_readers]
-GATE_PORT=8013                     # the gate's port [gate_port]
+# Who may reach what. Azure has no IAP: ssh and the readiness check come straight from ADMIN_CIDRS. Default: this
+# machine's public address (behind WARP, list every egress address)
+ADMIN_CIDRS=
+READER_CIDRS="0.0.0.0/0"           # space-separated
+ALLOW_PUBLIC_READERS=true          # needed for 0.0.0.0/0: the reader token is then the only lock
+GATE_PORT=8013
 
-# ssh. The tfvars take the key itself, not the path: ssh_public_key = the one line in SSH_PUBLIC_KEY_FILE
-# (cat it), ready_private_key_file = the same path without .pub (empty: ssh-agent holds it)
-SSH_USER=ubuntu                    # [ssh_user]
-SSH_PUBLIC_KEY_FILE=               # required (no default), such as ~/.ssh/id_ed25519.pub
+# ssh. Default: ~/.ssh/id_ed25519.pub, else ~/.ssh/id_rsa.pub
+SSH_USER=ubuntu
+SSH_PUBLIC_KEY_FILE=
 
-# Backups are encrypted to your age key and a break-glass key kept offline. The tfvars take public keys only:
-# backup_age_recipients = ["<age-keygen -y AGE_KEY>", "<BREAKGLASS_RECIPIENT>"], never the private key file
-AGE_KEY=~/.config/teammind/age.key # make with age-keygen if missing
-BREAKGLASS_RECIPIENT=              # required: age1… public key of the break-glass key (keep its private half offline)
+# Backups are encrypted to your age key and a break-glass key kept offline.
+AGE_KEY=~/.config/teammind/age.key # made if missing
+BREAKGLASS_RECIPIENT=              # age1… public key; empty: made at ~/teammind-backup-breakglass.key (move it offline)
 
-GRAFANA_SECRET=                    # optional: a secret in KEY_VAULT with the Grafana Cloud connection (runbook, Monitoring) [grafana_secret]
+GRAFANA_SECRET=                    # optional: a secret in KEY_VAULT with the Grafana Cloud connection (runbook, Monitoring)
+
+# teammind-finish.sh: 1 to open the server's Olyvr in a browser through an ssh tunnel (runbook, step 7)
+BROWSER_SESSION=0

@@ -26,7 +26,7 @@ variable "name" {
 
 variable "location" {
   type    = string
-  default = "ASIA-SOUTH1"
+  default = "US-EAST1"
 }
 
 resource "google_storage_bucket" "backups" {

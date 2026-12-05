@@ -19,7 +19,7 @@ olyvr-teammind/
 │  ├─ teammind-monitoring.sh  Grafana Alloy: metrics and logs to Grafana Cloud (from the bundle too)
 │  └─ wait-ready.sh      the readiness check Terraform runs from your machine
 ├─ operator/             run on your machine, never on the server
-│  ├─ teammind-prepare.sh  everything before the apply, from one settings file (teammind.conf.example on GCP, teammind.conf.aws.example on AWS; teammind.conf.azure.example on Azure, not read yet)
+│  ├─ teammind-prepare.sh  everything before the apply, from one settings file (teammind.conf.example on GCP, teammind.conf.aws.example on AWS, teammind.conf.azure.example on Azure)
 │  ├─ teammind-finish.sh   everything after it: signing key, reader token, checks
 │  ├─ teammind-unpack.py checks a backup set's signature and digests and streams it, decrypted, to teammind-restore
 │  ├─ teammind-stage.sh  stages the bundle a server installs
@@ -27,7 +27,7 @@ olyvr-teammind/
 ├─ gcp/  aws/  azure/    one root per cloud; variables.tf, common.tf and outputs.tf are identical copies
 │  ├─ backend.tf         where the state lives (backend.hcl.example; see "State")
 │  └─ backups/           the durable bucket, its own root, applied once per environment
-│                        (azure/ and azure/backups/ also have terraform.tfvars.example: Azure is applied by hand)
+│                        (azure/ and azure/backups/ also have terraform.tfvars.example, to apply without the scripts)
 └─ monitoring/           Grafana Cloud alerts, PagerDuty and the outside checks, for every server (state in GCS)
 ```
 
@@ -36,7 +36,7 @@ Backups are planned in [docs/teammind-backup-recovery.md](docs/teammind-backup-r
 
 ## Quick start: two scripts and the apply
 
-For Google Cloud or AWS, the steps in "State" and "Before the first apply" are scripted. Fill in one settings file per
+On Google Cloud, AWS or Azure, the steps in "State" and "Before the first apply" are scripted. Fill in one settings file per
 server, then:
 
 ```bash
@@ -48,12 +48,17 @@ terraform apply -var-file=<name>.tfvars
 ```
 
 On AWS, start from `operator/teammind.conf.aws.example` (its defaults are AWS's: `us-east-1`, `t3.large`, Secrets
-Manager, Route 53) and use `aws/` in place of `gcp/`. On Azure, which isn't scripted, keep the server's settings in
-`operator/teammind.conf.azure.example` (copied to `azure/<name>.conf`), carry them into
-`azure/backups/terraform.tfvars.example` and `azure/terraform.tfvars.example`, and apply them as "Apply" says.
+Manager, Route 53) and use `aws/` in place of `gcp/`. On Azure, start from `operator/teammind.conf.azure.example`
+(`eastus2`, `Standard_B2ms`, Key Vault) and use `azure/`; `az login` first. There the script also makes the resource
+groups, the state and bundle storage accounts and the Key Vault (RBAC mode) when they are missing, and when your login
+lacks Storage Blob Data Contributor on those accounts or Key Vault Secrets Officer on the vault, gives it to your user
+(which takes Owner or User Access Administrator); the backup account comes from `azure/backups/` as on the other
+clouds. State, vault, backups and bundle go in `<NAME>-data`, apart from the server's own group, so deleting the
+server's group never takes the backups. Storage account and
+vault names are global: the defaults derive them from `NAME`.
 
 `teammind-prepare.sh` checks your tools and cloud login (`gcloud auth login` plus `gcloud auth application-default
-login`, or `aws sso login` with `AWS_PROFILE`; and `gh auth login`, except with `MEMORY_ARCHIVE`), turns on the
+login`, `aws sso login` with `AWS_PROFILE`, or `az login`; and `gh auth login`, except with `MEMORY_ARCHIVE`), turns on the
 Google Cloud APIs, makes the state and bundle buckets, writes `<name>.backend.tfvars` for the server and the backups
 root, applies the backups root, makes your age key and the break-glass key (move that one offline), stages the bundle
 from `MEMORY_RUN` (or from `MEMORY_ARCHIVE`, an archive file sent to someone without access to xfabric-sec/olyvr), stores the
@@ -64,7 +69,7 @@ exists and restages only when the runs change.
 
 `teammind-finish.sh` adds the server's backup signing key to `~/.config/teammind/allowed_signers`, saves the reader
 token to `~/.config/teammind/<name>.token` (mode 600), runs `teammind-check` on the VM and the gate check from your
-machine, and with `BROWSER_SESSION=1` turns on browser access to the server's Olyvr. Azure isn't scripted yet.
+machine, and with `BROWSER_SESSION=1` turns on browser access to the server's Olyvr.
 
 ## State
 
