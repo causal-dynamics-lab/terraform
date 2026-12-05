@@ -52,9 +52,10 @@ Manager, Route 53) and use `aws/` in place of `gcp/`. On Azure, which isn't scri
 `azure/backups/terraform.tfvars.example` and `azure/terraform.tfvars.example` and apply them as "Apply" says.
 
 `teammind-prepare.sh` checks your tools and cloud login (`gcloud auth login` plus `gcloud auth application-default
-login`, or `aws sso login` with `AWS_PROFILE`; and `gh auth login`), turns on the Google Cloud APIs, makes the state
-and bundle buckets, writes `<name>.backend.tfvars` for the server and the backups root, applies the backups root,
-makes your age key and the break-glass key (move that one offline), stages the bundle from `MEMORY_RUN`, stores the
+login`, or `aws sso login` with `AWS_PROFILE`; and `gh auth login`, except with `MEMORY_ARCHIVE`), turns on the
+Google Cloud APIs, makes the state and bundle buckets, writes `<name>.backend.tfvars` for the server and the backups
+root, applies the backups root, makes your age key and the break-glass key (move that one offline), stages the bundle
+from `MEMORY_RUN` (or from `MEMORY_ARCHIVE`, an archive file sent to someone without access to xfabric-sec/olyvr), stores the
 model key (it asks for it when the secret is missing) and checks the endpoint lists the model, writes
 `<name>.tfvars`, and runs `terraform init`. With `letsencrypt` and DNS elsewhere, it creates the server's address
 first and prints the A record to add before the apply. Rerun it after changing the settings file; it skips what

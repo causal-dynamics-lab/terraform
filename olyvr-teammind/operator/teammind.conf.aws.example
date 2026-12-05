@@ -30,10 +30,13 @@ STATE_BUCKET=
 BACKUP_BUCKET=
 BUNDLE_BUCKET=
 
-# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release)
+# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the
+# archive file Cielara sent you when you have no access to that repository
 MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
                                    # and on reruns the run staged then. For a newer release: set it, or delete
                                    # <name>.bundle.tfvars
+MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
+                                   # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
 OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 

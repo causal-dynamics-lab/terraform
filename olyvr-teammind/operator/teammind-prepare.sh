@@ -9,13 +9,19 @@
 # `terraform init` for the server. With letsencrypt and DNS kept elsewhere, it also creates the server's address
 # first, so the A record can be added before the apply. It prints the apply to run next, then teammind-finish.sh.
 #
-# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN or OLYVR_RUN changed. An empty
-# MEMORY_RUN means the newest Memory API release run the first time, and the run staged then on every rerun.
+# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN, MEMORY_ARCHIVE or OLYVR_RUN
+# changed. An empty MEMORY_RUN means the newest Memory API release run the first time, and the run staged then on every
+# rerun. MEMORY_ARCHIVE (an archive file Cielara sent) stages that file instead, with no GitHub access.
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
 
-need terraform gh age-keygen curl jq dig
+need terraform age-keygen curl jq dig
+# GitHub only to download a release run's artifacts: not with MEMORY_ARCHIVE or ARTIFACTS, unless OLYVR_RUN is set.
+need_gh=0
+[[ -n ${MEMORY_ARCHIVE:-} || -n ${ARTIFACTS:-} ]] || need_gh=1
+[[ -n $OLYVR_TRACK || -n ${ARTIFACTS:-} ]] || need_gh=1
+[ "$need_gh" = 0 ] || need gh
 case $CLOUD in gcp) need gcloud ;; aws) need aws ;; esac
 
 # ---------- cloud login ----------
@@ -28,7 +34,8 @@ if [ "$CLOUD" = gcp ]; then
 else
   aws sts get-caller-identity --query Arn --output text || die "run: aws sso login --profile <profile>, and export AWS_PROFILE"
 fi
-gh auth status >/dev/null 2>&1 || die "run: gh auth login (to download the Memory API release)"
+[ "$need_gh" = 0 ] || gh auth status >/dev/null 2>&1 \
+  || die "run: gh auth login (to download the Memory API release); without access to xfabric-sec/olyvr, set MEMORY_ARCHIVE"
 
 if [ "$CLOUD" = gcp ]; then
   say "Turning on the Google Cloud APIs"
@@ -122,7 +129,7 @@ latest_memory_run() {
     fi
   done
 }
-if [[ -z ${MEMORY_RUN:-} && -z ${ARTIFACTS:-} ]]; then
+if [[ -z ${MEMORY_RUN:-} && -z ${ARTIFACTS:-} && -z ${MEMORY_ARCHIVE:-} ]]; then
   if [ -f "$bundle_vars" ]; then
     MEMORY_RUN=$(sed -n 's/^# memory_run=\([0-9]*\) .*/\1/p' "$bundle_vars")
   fi
@@ -134,7 +141,11 @@ if [[ -z ${MEMORY_RUN:-} && -z ${ARTIFACTS:-} ]]; then
       -q '"\(.head_branch), \(.created_at[:10])"')); set MEMORY_RUN to pin another"
   fi
 fi
-stage_key="memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"
+if [ -n "${MEMORY_ARCHIVE:-}" ]; then
+  stage_key="memory_archive=$(sha256sum "$MEMORY_ARCHIVE" | cut -d' ' -f1) olyvr_run=${OLYVR_RUN:-}"
+else
+  stage_key="memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"
+fi
 if [ -n "${ARTIFACTS:-}" ]; then
   [[ -n ${ARTIFACTS_SHA256:-} && -n ${MEMORY_RELEASE:-} ]] || die "with ARTIFACTS, set ARTIFACTS_SHA256 and MEMORY_RELEASE"
   echo "using ARTIFACTS from $CONF"
@@ -144,7 +155,7 @@ else
   [ -n "$OLYVR_TRACK" ] || [ -n "${OLYVR_RUN:-}" ] || die "OLYVR_TRACK=\"\" needs OLYVR_RUN (a Release run id)"
   make_bucket "$BUNDLE_BUCKET"
   scheme=$([ "$CLOUD" = gcp ] && echo gs || echo s3)
-  args=(--memory-run "$MEMORY_RUN")
+  if [ -n "${MEMORY_ARCHIVE:-}" ]; then args=(--memory "$MEMORY_ARCHIVE"); else args=(--memory-run "$MEMORY_RUN"); fi
   [ -n "$OLYVR_TRACK" ] || args+=(--olyvr-run "$OLYVR_RUN")
   out=$("$HERE/operator/teammind-stage.sh" "${args[@]}" "$scheme://$BUNDLE_BUCKET/teammind" | tee /dev/stderr)
   { echo "# $stage_key"; printf '%s\n' "$out" | grep -E '^(artifacts|artifacts_sha256|memory_release) +='; } > "$bundle_vars"

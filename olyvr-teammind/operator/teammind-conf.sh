@@ -35,6 +35,16 @@ case $TLS_MODE in
   self_signed) ;;
   *) die "TLS_MODE is letsencrypt, self_signed or provided" ;;
 esac
+if [ -n "${MEMORY_ARCHIVE:-}" ]; then
+  MEMORY_ARCHIVE=${MEMORY_ARCHIVE/#\~/$HOME}
+  [ -z "${MEMORY_RUN:-}" ] || die "set MEMORY_RUN or MEMORY_ARCHIVE, not both"
+  [ -f "$MEMORY_ARCHIVE" ] || die "MEMORY_ARCHIVE: no file at $MEMORY_ARCHIVE"
+  # The name carries the release tag (teammind-stage.sh reads it); a compiled archive carries no Python source.
+  [[ $(basename "$MEMORY_ARCHIVE") =~ ^reasonara-memory-v[^/]*-linux-x86_64\.tar\.gz$ ]] \
+    || die "MEMORY_ARCHIVE is reasonara-memory-<tag>-linux-x86_64.tar.gz, named as it was sent"
+  tar -tzf "$MEMORY_ARCHIVE" reasonara-memory/COMPILED >/dev/null 2>&1 \
+    || die "MEMORY_ARCHIVE $MEMORY_ARCHIVE isn't a compiled Memory API release (no reasonara-memory/COMPILED)"
+fi
 READER_CIDRS=${READER_CIDRS:-}
 ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}
