@@ -1,5 +1,5 @@
 # One TeamMind server's settings on AWS, for teammind-prepare.sh and teammind-finish.sh. The Google Cloud file is
-# teammind.conf.example; on Azure, which isn't scripted yet, teammind.conf.azure.example.
+# teammind.conf.example; on Azure, teammind.conf.azure.example.
 # Copy it next to the root it is for, as aws/<name>.conf (git-ignored), and fill it in:
 #
 #   cp operator/teammind.conf.aws.example aws/teammind.conf && $EDITOR aws/teammind.conf

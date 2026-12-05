@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Everything before a TeamMind server's `terraform apply`, from one settings file (teammind.conf.example):
 #
-#   operator/teammind-prepare.sh gcp/<name>.conf
+#   operator/teammind-prepare.sh <cloud>/<name>.conf      # gcp, aws or azure
 #
-# Checks your tools and cloud login, turns on the Google Cloud APIs, makes the state bucket, writes the backend
+# Checks your tools and cloud login, turns on the Google Cloud APIs (on Azure: registers the resource providers and
+# makes the resource groups), makes the state bucket (Azure: storage account and container), writes the backend
 # settings, applies the backups root (the backup bucket), makes the age keys, makes the bundle bucket and stages the
-# bundle, puts the model key in the secret store and checks the model, writes <cloud>/<name>.tfvars, and runs
-# `terraform init` for the server. With letsencrypt and DNS kept elsewhere, it also creates the server's address
+# bundle, puts the model key in the secret store (Azure: a Key Vault in RBAC mode, made if missing) and checks the
+# model, writes <cloud>/<name>.tfvars, and runs `terraform init` for the server. On Azure it gives your login the data
+# roles it needs on what it made: Storage Blob Data Contributor on the state and bundle accounts, Key Vault Secrets
+# Officer on the vault. With letsencrypt and DNS kept elsewhere, it also creates the server's address
 # first, so the A record can be added before the apply. It prints the apply to run next, then teammind-finish.sh.
 #
 # Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN, MEMORY_ARCHIVE's tag or OLYVR_RUN
@@ -25,7 +28,7 @@ need_gh=0; gh_for=""
 [[ -n $OLYVR_TRACK || -n ${ARTIFACTS:-} ]] \
   || { need_gh=1; gh_for=${gh_for:-"to download Olyvr's OLYVR_RUN; without access to xfabric-sec/olyvr, set OLYVR_TRACK"}; }
 [ "$need_gh" = 0 ] || need gh
-case $CLOUD in gcp) need gcloud ;; aws) need aws ;; esac
+case $CLOUD in gcp) need gcloud ;; aws) need aws ;; azure) need az ;; esac
 
 # ---------- cloud login ----------
 say "Checking the $CLOUD login"
@@ -34,8 +37,18 @@ if [ "$CLOUD" = gcp ]; then
   gcloud auth application-default print-access-token >/dev/null 2>&1 \
     || die "Terraform needs application-default credentials: gcloud auth application-default login"
   gcloud projects describe "$PROJECT" --format='value(projectId)' >/dev/null || die "can't read project $PROJECT"
-else
+elif [ "$CLOUD" = aws ]; then
   aws sts get-caller-identity --query Arn --output text || die "run: aws sso login --profile <profile>, and export AWS_PROFILE"
+else
+  az account show --query id -o tsv >/dev/null 2>&1 || die "run: az login"
+  if [ -n "${SUBSCRIPTION_ID:-}" ]; then
+    az account set --subscription "$SUBSCRIPTION_ID" || die "can't use subscription $SUBSCRIPTION_ID"
+  else
+    SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+  fi
+  echo "subscription: $(az account show --query name -o tsv) ($SUBSCRIPTION_ID)"
+  # Your Entra ID user, for the data roles below. A service principal login has none: give it those roles yourself.
+  ME=$(az ad signed-in-user show --query id -o tsv 2>/dev/null) || die "can't read your Entra ID user (az ad signed-in-user show)"
 fi
 [ "$need_gh" = 0 ] || gh auth status >/dev/null 2>&1 \
   || die "run: gh auth login ($gh_for)"
@@ -46,6 +59,47 @@ if [ "$CLOUD" = gcp ]; then
   [ -z "${DNS_ZONE:-}" ] || apis="$apis dns.googleapis.com"
   # shellcheck disable=SC2086
   gcloud services enable $apis --project "$PROJECT"
+fi
+
+if [ "$CLOUD" = azure ]; then
+  say "Azure resource providers and resource groups"
+  for p in Microsoft.Compute Microsoft.Network Microsoft.Storage Microsoft.KeyVault; do
+    [ "$(az provider show -n "$p" --query registrationState -o tsv)" = Registered ] \
+      || { echo "registering $p"; az provider register -n "$p" --wait; }
+  done
+  for g in $(printf '%s\n' "$RESOURCE_GROUP" "$STATE_RESOURCE_GROUP" "$KEY_VAULT_RESOURCE_GROUP" "$BACKUP_RESOURCE_GROUP" \
+               "$BUNDLE_RESOURCE_GROUP" | sort -u); do
+    if az group show -n "$g" >/dev/null 2>&1; then echo "resource group $g exists"
+    else echo "making resource group $g"; az group create -n "$g" -l "$REGION" -o none; fi
+  done
+  # A data role for your login on a resource, once. New ones take a minute or two to apply: the callers retry.
+  grant() {
+    [ -z "$(az role assignment list --assignee "$ME" --role "$1" --scope "$2" --include-inherited --query '[0].id' -o tsv)" ] \
+      || return 0
+    echo "giving you $1 on ${2##*/}"
+    az role assignment create --assignee-object-id "$ME" --assignee-principal-type User --role "$1" --scope "$2" -o none
+  }
+  # A private storage account and a container in it, read and written with your login. $4=versioned
+  storage_account() {
+    if az storage account show -n "$1" -g "$2" >/dev/null 2>&1; then echo "storage account $1 exists"
+    else
+      [ "$(az storage account check-name -n "$1" --query nameAvailable -o tsv)" = true ] \
+        || die "the storage account name $1 is taken (names are global): set another in $CONF"
+      echo "making storage account $1"
+      az storage account create -n "$1" -g "$2" -l "$REGION" --sku Standard_LRS --kind StorageV2 \
+        --min-tls-version TLS1_2 --allow-blob-public-access false -o none
+    fi
+    [ "${4:-}" != versioned ] || az storage account blob-service-properties update -n "$1" -g "$2" \
+      --enable-versioning true -o none
+    grant "Storage Blob Data Contributor" "$(az storage account show -n "$1" -g "$2" --query id -o tsv)"
+    local i
+    for i in $(seq 30); do
+      az storage container create -n "$3" --account-name "$1" --auth-mode login -o none 2>/dev/null && return 0
+      [ "$i" != 1 ] || echo "waiting for the role to apply before making container $3 (up to 5 minutes)"
+      sleep 10
+    done
+    die "can't make container $3 in $1 with your login: rerun in a minute"
+  }
 fi
 
 # ---------- buckets ----------
@@ -75,19 +129,32 @@ make_bucket() {  # a private bucket; $2=versioned
 }
 
 say "Terraform state"
-make_bucket "$STATE_BUCKET" versioned
 if [ "$CLOUD" = gcp ]; then
+  make_bucket "$STATE_BUCKET" versioned
   printf 'bucket = "%s"\nprefix = "olyvr-teammind/gcp/%s"\n' "$STATE_BUCKET" "$NAME" > "$ROOT/$NAME.backend.tfvars"
   printf 'bucket = "%s"\nprefix = "olyvr-teammind/gcp-backups/%s"\n' "$STATE_BUCKET" "$BACKUP_ENV" \
     > "$BACKUPS_ROOT/$BACKUP_ENV.backend.tfvars"
   printf 'project  = "%s"\nname     = "%s"\nlocation = "%s"\n' "$PROJECT" "$BACKUP_BUCKET" "${REGION^^}" \
     > "$BACKUPS_ROOT/$BACKUP_ENV.tfvars"
-else
+elif [ "$CLOUD" = aws ]; then
+  make_bucket "$STATE_BUCKET" versioned
   aws_backend() { printf 'bucket       = "%s"\nkey          = "%s"\nregion       = "%s"\nencrypt      = true\nuse_lockfile = true\n' \
     "$STATE_BUCKET" "$1" "$REGION"; }
   aws_backend "olyvr-teammind/aws/$NAME/terraform.tfstate" > "$ROOT/$NAME.backend.tfvars"
   aws_backend "olyvr-teammind/aws-backups/$BACKUP_ENV/terraform.tfstate" > "$BACKUPS_ROOT/$BACKUP_ENV.backend.tfvars"
   printf 'region = "%s"\nname   = "%s"\n' "$REGION" "$BACKUP_BUCKET" > "$BACKUPS_ROOT/$BACKUP_ENV.tfvars"
+else
+  storage_account "$STATE_STORAGE_ACCOUNT" "$STATE_RESOURCE_GROUP" "$STATE_CONTAINER" versioned
+  az_backend() {
+    printf 'subscription_id      = "%s"\nresource_group_name  = "%s"\nstorage_account_name = "%s"\n' \
+      "$SUBSCRIPTION_ID" "$STATE_RESOURCE_GROUP" "$STATE_STORAGE_ACCOUNT"
+    printf 'container_name       = "%s"\nkey                  = "%s"\nuse_azuread_auth     = true\n' "$STATE_CONTAINER" "$1"
+  }
+  az_backend "olyvr-teammind/azure/$NAME.tfstate" > "$ROOT/$NAME.backend.tfvars"
+  az_backend "olyvr-teammind/azure-backups/$BACKUP_ENV.tfstate" > "$BACKUPS_ROOT/$BACKUP_ENV.backend.tfvars"
+  printf 'subscription_id = "%s"\nresource_group  = "%s"\nlocation        = "%s"\nstorage_account = "%s"\nname            = "%s"\n' \
+    "$SUBSCRIPTION_ID" "$BACKUP_RESOURCE_GROUP" "$REGION" "$BACKUP_STORAGE_ACCOUNT" "$BACKUP_BUCKET" \
+    > "$BACKUPS_ROOT/$BACKUP_ENV.tfvars"
 fi
 
 say "The backup bucket (the backups root; Terraform asks before it changes anything)"
@@ -160,8 +227,12 @@ elif [ -f "$bundle_vars" ] && grep -qxF "# $stage_key" "$bundle_vars"; then
   echo "already staged ($stage_key)"
 else
   [ -n "$OLYVR_TRACK" ] || [ -n "${OLYVR_RUN:-}" ] || die "OLYVR_TRACK=\"\" needs OLYVR_RUN (a Release run id)"
-  make_bucket "$BUNDLE_BUCKET"
-  scheme=$([ "$CLOUD" = gcp ] && echo gs || echo s3)
+  case $CLOUD in
+    azure) storage_account "$BUNDLE_STORAGE_ACCOUNT" "$BUNDLE_RESOURCE_GROUP" "$BUNDLE_BUCKET"
+           bundle_dest="https://$BUNDLE_STORAGE_ACCOUNT.blob.core.windows.net/$BUNDLE_BUCKET/teammind" ;;
+    gcp) make_bucket "$BUNDLE_BUCKET"; bundle_dest="gs://$BUNDLE_BUCKET/teammind" ;;
+    aws) make_bucket "$BUNDLE_BUCKET"; bundle_dest="s3://$BUNDLE_BUCKET/teammind" ;;
+  esac
   if [ -n "$MEMORY_ARCHIVE" ]; then
     [ -f "$MEMORY_ARCHIVE" ] || die "MEMORY_ARCHIVE: no file at $MEMORY_ARCHIVE"
     # A compiled archive carries no Python source; a source archive never goes to a client.
@@ -172,7 +243,7 @@ else
     args=(--memory-run "$MEMORY_RUN")
   fi
   [ -n "$OLYVR_TRACK" ] || args+=(--olyvr-run "$OLYVR_RUN")
-  out=$("$HERE/operator/teammind-stage.sh" "${args[@]}" "$scheme://$BUNDLE_BUCKET/teammind" | tee /dev/stderr)
+  out=$("$HERE/operator/teammind-stage.sh" "${args[@]}" "$bundle_dest" | tee /dev/stderr)
   { echo "# $stage_key"; printf '%s\n' "$out" | grep -E '^(artifacts|artifacts_sha256|memory_release) +='; } > "$bundle_vars"
 fi
 if [ -z "${ARTIFACTS:-}" ]; then
@@ -183,11 +254,29 @@ fi
 
 # ---------- the model key ----------
 say "The model key ($LLM_KEY_SECRET) and the model ($LLM_MODEL)"
+if [ "$CLOUD" = azure ]; then
+  if az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" >/dev/null 2>&1; then echo "Key Vault $KEY_VAULT exists"
+  else
+    echo "making Key Vault $KEY_VAULT"
+    az keyvault create -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" -l "$REGION" --enable-rbac-authorization true -o none \
+      || die "can't make Key Vault $KEY_VAULT (names are global, and a deleted vault keeps its name until purged): set KEY_VAULT"
+  fi
+  [ "$(az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" --query properties.enableRbacAuthorization -o tsv)" = true ] \
+    || die "Key Vault $KEY_VAULT uses access policies; the server's identity is granted by RBAC: use a vault in RBAC mode"
+  grant "Key Vault Secrets Officer" "$(az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" --query id -o tsv)"
+  for i in $(seq 30); do
+    az keyvault secret list --vault-name "$KEY_VAULT" --maxresults 1 -o none 2>/dev/null && break
+    [ "$i" != 1 ] || echo "waiting for the role to apply on $KEY_VAULT (up to 5 minutes)"
+    [ "$i" != 30 ] || die "can't read secrets in $KEY_VAULT with your login: rerun in a minute"
+    sleep 10
+  done
+fi
 read_key() {
   case $CLOUD in
     gcp) gcloud secrets versions access latest --secret "$LLM_KEY_SECRET" --project "$PROJECT" 2>/dev/null ;;
     aws) aws secretsmanager get-secret-value --secret-id "$LLM_KEY_SECRET" --region "$REGION" \
            --query SecretString --output text 2>/dev/null ;;
+    azure) az keyvault secret show --vault-name "$KEY_VAULT" -n "$LLM_KEY_SECRET" --query value -o tsv 2>/dev/null ;;
   esac
 }
 if ! key=$(read_key) || [ -z "$key" ]; then
@@ -197,6 +286,7 @@ if ! key=$(read_key) || [ -z "$key" ]; then
     gcp) printf '%s' "$key" | gcloud secrets create "$LLM_KEY_SECRET" --data-file=- --project "$PROJECT" ;;
     aws) aws secretsmanager create-secret --name "$LLM_KEY_SECRET" --region "$REGION" \
            --secret-string "file:///dev/stdin" <<<"$key" >/dev/null ;;
+    azure) printf '%s' "$key" | az keyvault secret set --vault-name "$KEY_VAULT" -n "$LLM_KEY_SECRET" --file /dev/stdin -o none ;;
   esac
   echo "stored $LLM_KEY_SECRET"
 fi
@@ -222,27 +312,35 @@ tfvars=$ROOT/$NAME.tfvars
 {
   echo "# Written by operator/teammind-prepare.sh from $(basename "$CONF"); edit that file and rerun instead."
   echo "name = \"$NAME\""
-  if [ "$CLOUD" = gcp ]; then
-    printf 'project = "%s"\nregion  = "%s"\nzone    = "%s"\n' "$PROJECT" "$REGION" "$ZONE"
-  else
-    echo "region = \"$REGION\""
-    [ -z "${VPC_ID:-}" ] || echo "vpc_id = \"$VPC_ID\""
-    [ -z "${SUBNET_ID:-}" ] || echo "subnet_id = \"$SUBNET_ID\""
-  fi
+  case $CLOUD in
+    gcp) printf 'project = "%s"\nregion  = "%s"\nzone    = "%s"\n' "$PROJECT" "$REGION" "$ZONE" ;;
+    aws)
+      echo "region = \"$REGION\""
+      [ -z "${VPC_ID:-}" ] || echo "vpc_id = \"$VPC_ID\""
+      [ -z "${SUBNET_ID:-}" ] || echo "subnet_id = \"$SUBNET_ID\"" ;;
+    azure)
+      printf 'subscription_id = "%s"\nlocation        = "%s"\nresource_group  = "%s"\n' \
+        "$SUBSCRIPTION_ID" "$REGION" "$RESOURCE_GROUP"
+      printf 'key_vault                = "%s"\nkey_vault_resource_group = "%s"\nartifacts_resource_group = "%s"\n' \
+        "$KEY_VAULT" "$KEY_VAULT_RESOURCE_GROUP" "$BUNDLE_RESOURCE_GROUP"
+      [ -z "${DNS_ZONE:-}" ] || echo "dns_zone_resource_group  = \"$DNS_ZONE_RESOURCE_GROUP\"" ;;
+  esac
   printf '\nartifacts        = "%s"\nartifacts_sha256 = "%s"\nmemory_release   = "%s"\nolyvr_track      = "%s"\n' \
     "$ARTIFACTS" "$ARTIFACTS_SHA256" "$MEMORY_RELEASE" "$OLYVR_TRACK"
   printf '\nllm_base_url   = "%s"\nllm_model      = "%s"\nllm_key_secret = "%s"\n' "$LLM_BASE_URL" "$LLM_MODEL" "$LLM_KEY_SECRET"
-  printf '\ntls_mode   = "%s"\n' "$TLS_MODE"
+  printf '\ntls_mode   = "%s"\ngate_port  = %s\n' "$TLS_MODE" "$GATE_PORT"
   [ -z "${DOMAIN:-}" ] || echo "domain     = \"$DOMAIN\""
   [ -z "${ACME_EMAIL:-}" ] || echo "acme_email = \"$ACME_EMAIL\""
   [ -z "${DNS_ZONE:-}" ] || echo "dns_zone   = \"$DNS_ZONE\""
   [ -z "${TLS_SECRET:-}" ] || echo "tls_secret = \"$TLS_SECRET\""
   printf '\nadmin_cidrs            = %s\nreader_cidrs           = %s\nallow_public_readers   = %s\n' \
     "$(hcl_list "$ADMIN_CIDRS")" "$(hcl_list "$READER_CIDRS")" "$ALLOW_PUBLIC_READERS"
-  printf 'ssh_user               = "ubuntu"\nssh_public_key         = "%s"\nready_private_key_file = "%s"\n' \
-    "$(tr -d '\n' < "$SSH_PUBLIC_KEY_FILE")" "$SSH_PRIVATE_KEY_FILE"
+  printf 'ssh_user               = "%s"\nssh_public_key         = "%s"\nready_private_key_file = "%s"\n' \
+    "$SSH_USER" "$(tr -d '\n' < "$SSH_PUBLIC_KEY_FILE")" "$SSH_PRIVATE_KEY_FILE"
   printf '\nbackup_bucket         = "%s"\nbackup_age_recipients = ["%s", "%s"]\n' \
     "$BACKUP_BUCKET" "$AGE_RECIPIENT" "$BREAKGLASS_RECIPIENT"
+  [ "$CLOUD" != azure ] || printf 'backup_storage_account = "%s"\nbackup_resource_group  = "%s"\n' \
+    "$BACKUP_STORAGE_ACCOUNT" "$BACKUP_RESOURCE_GROUP"
   [ -z "${GRAFANA_SECRET:-}" ] || echo "grafana_secret        = \"$GRAFANA_SECRET\""
   printf '\nmachine_type = "%s"\ndisk_gb      = %s\n' "$MACHINE_TYPE" "$DISK_GB"
   [[ $CLOUD = aws && -n ${VPC_ID:-} ]] || echo "vpc_cidr     = \"$VPC_CIDR\""
@@ -258,9 +356,9 @@ terraform validate >/dev/null
 # letsencrypt with the zone elsewhere: the A record must exist before the VM asks for the certificate.
 if [ "$TLS_MODE" = letsencrypt ] && [ -z "${DNS_ZONE:-}" ]; then
   say "The server's address, for the DNS record of $DOMAIN"
-  addr=$([ "$CLOUD" = gcp ] && echo google_compute_address.this || echo aws_eip.this)
+  case $CLOUD in gcp) addr=google_compute_address.this ;; aws) addr=aws_eip.this ;; azure) addr=azurerm_public_ip.this ;; esac
   terraform apply -var-file="$NAME.tfvars" -target="$addr"
-  ip=$(terraform state show -no-color "$addr" | sed -n 's/^ *\(address\|public_ip\) *= *"\([0-9.]*\)"$/\2/p' | head -n1)
+  ip=$(terraform state show -no-color "$addr" | sed -n 's/^ *\(address\|public_ip\|ip_address\) *= *"\([0-9.]*\)"$/\2/p' | head -n1)
   [ -n "$ip" ] || die "can't read the address from $addr"
   if [ "$(dig +short @1.1.1.1 A "$DOMAIN" | tail -n1)" = "$ip" ]; then
     echo "$DOMAIN already points at $ip"

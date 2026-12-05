@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Everything after a TeamMind server's `terraform apply`, from the same settings file as teammind-prepare.sh:
 #
-#   operator/teammind-finish.sh gcp/<name>.conf
+#   operator/teammind-finish.sh <cloud>/<name>.conf      # gcp, aws or azure
 #
 # Adds the server's backup signing key to ~/.config/teammind/allowed_signers (a restore refuses sets from a key not
 # there), saves the reader token to ~/.config/teammind/<name>.token (mode 600), runs teammind-check on the VM and the
@@ -25,7 +25,7 @@ ssh_opts=(-i "$SSH_PRIVATE_KEY_FILE" -o BatchMode=yes -o ConnectTimeout=15)
 if [ -s "$known" ]; then ssh_opts+=(-o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes)
 else ssh_opts+=(-o StrictHostKeyChecking=accept-new); fi
 # shellcheck disable=SC2029  # the commands are meant to run on the VM
-on_vm() { ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"; }
+on_vm() { ssh "${ssh_opts[@]}" "$SSH_USER@$ip" "$@"; }
 
 mkdir -p "$CONFIG_DIR" && chmod 700 "$CONFIG_DIR"
 
@@ -47,7 +47,7 @@ if [ "$BROWSER_SESSION" = 1 ]; then
   on_vm 'sudo install -d /etc/systemd/system/olyvr.service.d
     printf "[Service]\nEnvironment=OLYVR_BROWSER_SESSION=1\n" | sudo tee /etc/systemd/system/olyvr.service.d/browser.conf >/dev/null
     sudo systemctl daemon-reload && sudo systemctl restart olyvr'
-  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 ubuntu@$ip   then http://127.0.0.1:9420/"
+  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 $SSH_USER@$ip   then http://127.0.0.1:9420/"
 fi
 
 say "teammind-check on the VM"
@@ -68,7 +68,7 @@ cat <<EOF
 Server:   $NAME ($ip)
 Address:  $url
 Token:    $token_file   (put it in a 1Password item with the address, and share that with the team)
-Logs:     ssh ubuntu@$ip sudo tail -f /var/log/teammind-bootstrap.log
+Logs:     ssh $SSH_USER@$ip sudo tail -f /var/log/teammind-bootstrap.log
 
 Next: add the team's data sources in the server's Olyvr (runbook, step 7)$([ "$BROWSER_SESSION" = 1 ] || echo "; set BROWSER_SESSION=1 and rerun this to open it in a browser").
 EOF

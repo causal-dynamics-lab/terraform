@@ -1,5 +1,5 @@
-# One TeamMind server on Azure. teammind-prepare.sh doesn't run Azure yet (it refuses CLOUD=azure), so this root is
-# applied by hand (README, "Apply"). Make the backup container first (backups/terraform.tfvars.example), then:
+# One TeamMind server on Azure, applied without the scripts: operator/teammind-prepare.sh writes this file for you from
+# operator/teammind.conf.azure.example. By hand, make the backup container first (backups/terraform.tfvars.example), then:
 #
 #   cp terraform.tfvars.example teammind.tfvars && $EDITOR teammind.tfvars    # *.tfvars is git-ignored
 #   cp backend.hcl.example backend.hcl && $EDITOR backend.hcl                 # its key names this server
@@ -57,7 +57,7 @@ ready_private_key_file = "" # its private key, such as /home/you/.ssh/id_ed25519
 
 # ---------- Backups ----------
 # The container made by backups/: the VM writes to it with its identity and can't delete.
-backup_bucket          = "" # required: the container URL, https://<storage_account>.blob.core.windows.net/teammind-backups
+backup_bucket          = "" # required: the container's name, such as teammind-backups (not its URL)
 backup_storage_account = "" # required: that storage account
 backup_resource_group  = "" # required: its resource group
 backup_age_recipients = [   # required: your age public key and the break-glass one kept offline (age-keygen -y <key>)
