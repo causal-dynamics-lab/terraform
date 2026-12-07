@@ -35,7 +35,9 @@ MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for
 OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
 OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
 
-# The model: an OpenAI-compatible endpoint and a model id it lists
+# The model: an OpenAI-compatible endpoint and a model id it lists. Optional: LLM_BASE_URL= (empty) deploys with no
+# model and no key, and someone signs in to a subscription (or saves an API key) in Olyvr's Settings afterwards, then
+# runs sudo systemctl restart olyvr on the server. LLM_KEY_SECRET= (empty): an endpoint without a key.
 LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
 LLM_MODEL=gpt-6-luna
 LLM_KEY_SECRET=teammind-llm-key    # the secret's name; if it doesn't exist, the script asks for the key

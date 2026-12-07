@@ -2,6 +2,8 @@
 locals {
   # The server's subnet: the first /24 of vpc_cidr.
   subnet_cidr = cidrsubnet(var.vpc_cidr, 24 - tonumber(split("/", var.vpc_cidr)[1]), 0)
+  # The model key's secret counts only with a model endpoint: without one the server comes up with no model.
+  llm_key_secret = var.llm_base_url == "" ? "" : var.llm_key_secret
   cloud_init = templatefile("${path.module}/../bootstrap/cloud-init.yaml.tftpl", {
     ssh_user              = var.ssh_user
     ssh_public_key        = var.ssh_public_key
@@ -14,7 +16,7 @@ locals {
     memory_release        = var.memory_release
     llm_base_url          = var.llm_base_url
     llm_model             = var.llm_model
-    llm_key_secret        = var.llm_key_secret
+    llm_key_secret        = local.llm_key_secret
     tls_mode              = var.tls_mode
     domain                = var.domain
     acme_email            = var.acme_email

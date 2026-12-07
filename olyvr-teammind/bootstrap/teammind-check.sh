@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test. On the VM, two levels (olyvr-teammind/docs/teammind-backup-recovery.md, "Health and readiness"):
 #
-#   teammind-check --health   the application: the backend, the memory API on PostgreSQL with its model, the gate
+#   teammind-check --health   the application: the backend, the memory API on PostgreSQL with its model (when the
+#                             server was given one: LLM_BASE_URL), the gate
 #                             serving and refusing a request without a token. What a restore's rollback decides on.
 #   teammind-check            readiness: health, plus no secret rotation outstanding, a fully successful backup within
 #                             BACKUP_MAX_AGE_HOURS, and a passing restore check within 8 days.
@@ -21,8 +22,14 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
   # Which Olyvr and bundle the server runs (bootstrap.sh, teammind-stage.sh).
   [ "$health_only" = 1 ] || echo "bundle: $(sudo cat /opt/olyvr/olyvr-release /opt/olyvr/bundle/BUNDLE 2>/dev/null | tr '\n' ' ')"
   [ "$health_only" = 1 ] || echo "$s" | jq '{running, installed, storage, storage_backend, storage_error, llm, shared, shared_port, domain, gate, start_error}'
-  [ "$(echo "$s" | jq -r '[.running, .storage_backend, .llm, .gate.running] | @tsv')" = "true	postgres	true	true" ] \
+  # The model is part of health only when the server was given one (LLM_BASE_URL in bootstrap.env). Without one it
+  # answers by keywords until someone sets a model up in Olyvr's Settings, which is how it was meant to come up.
+  model_given=$(sudo sh -c '. /etc/olyvr/bootstrap.env 2>/dev/null; printf %s "${LLM_BASE_URL:-}"')
+  llm_needed=true; [ -n "$model_given" ] || llm_needed=false
+  [ "$(echo "$s" | jq -r --argjson need "$llm_needed" '[.running, .storage_backend, (.llm or ($need | not)), .gate.running] | @tsv')" = "true	postgres	true	true" ] \
     || { echo "UNHEALTHY: $(echo "$s" | jq -c '{running, storage_backend, llm, gate: .gate.running, storage_error, start_error}')"; exit 1; }
+  [ "$llm_needed" = true ] || [ "$(echo "$s" | jq -r .llm)" = true ] \
+    || echo "note: no model yet. Sign in to a subscription (or save an API key) in Olyvr's Settings, then: sudo systemctl restart olyvr"
   port=$(echo "$s" | jq -r '.shared_port // .gate.port // empty')
   code=$(curl -ksS -m 10 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$port/collections" || true)
   [ "$code" = 401 ] || { echo "UNHEALTHY: the gate on $port answered $code without a token, not 401"; exit 1; }

@@ -59,9 +59,14 @@ elif [ "$CLOUD" != host ]; then
 fi
 BACKUP_ENV=${BACKUP_ENV:-$NAME}
 OLYVR_TRACK=${OLYVR_TRACK-beta}
-LLM_BASE_URL=${LLM_BASE_URL:-https://llm-proxy.cielara-dev.net/t/shared/v1}
-LLM_MODEL=${LLM_MODEL:-gpt-6-luna}
-LLM_KEY_SECRET=${LLM_KEY_SECRET:-teammind-llm-key}
+# The model. A line left out takes the default; an empty LLM_BASE_URL means no model at deploy (someone signs in to a
+# subscription, or saves an API key, in Olyvr's Settings afterwards), and an empty LLM_KEY_SECRET an endpoint without
+# a key.
+LLM_BASE_URL=${LLM_BASE_URL-https://llm-proxy.cielara-dev.net/t/shared/v1}
+LLM_MODEL=${LLM_MODEL-gpt-6-luna}
+LLM_KEY_SECRET=${LLM_KEY_SECRET-teammind-llm-key}
+if [ -z "$LLM_BASE_URL" ]; then LLM_MODEL=""; LLM_KEY_SECRET=""
+else [ -n "$LLM_MODEL" ] || die "LLM_BASE_URL needs LLM_MODEL: the model id the endpoint lists"; fi
 TLS_MODE=${TLS_MODE:-letsencrypt}
 case $TLS_MODE in
   letsencrypt) [[ -n ${DOMAIN:-} && -n ${ACME_EMAIL:-} ]] \
@@ -180,10 +185,10 @@ age_keys() {
   [ "$BREAKGLASS_RECIPIENT" != "$AGE_RECIPIENT" ] || die "the break-glass key must differ from yours"
 }
 
-# The model endpoint answers with the key $1 and lists LLM_MODEL.
+# The model endpoint answers with the key $1 (none when empty) and lists LLM_MODEL.
 check_model() {
   local models
-  models=$(curl -sf -H @<(printf "Authorization: Bearer %s\n" "$1") "${LLM_BASE_URL%/}/models") \
+  models=$(curl -sf -H @<([ -z "$1" ] || printf "Authorization: Bearer %s\n" "$1") "${LLM_BASE_URL%/}/models") \
     || die "the endpoint didn't answer: ${LLM_BASE_URL%/}/models"
   printf '%s' "$models" | jq -e --arg m "$LLM_MODEL" '.data[] | select(.id == $m)' >/dev/null \
     || die "the endpoint doesn't list $LLM_MODEL. It lists: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')"
