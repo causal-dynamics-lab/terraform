@@ -44,11 +44,18 @@ elif [ "$mem" -lt 7000 ] && [ "$swap" -lt 1024 ]; then
 fi
 
 # 20 GB the first time (the memory API's environment alone is 2.6 GB, then the database and a week of backup sets);
-# on a rerun the data is already there, so only room to work in.
+# on a rerun the data is already there, so only room to work in. The first time, a bundle already copied to
+# /opt/olyvr/staged (the bootstrap's own call) counts as free: it is part of what the 20 GB is for.
 need=20; [ "$ours" = 0 ] || need=5
+staged_on=""; staged_mb=0
+if [ "$ours" = 0 ] && [ -d /opt/olyvr/staged ]; then
+  staged_on=$(df --output=target /opt/olyvr/staged | tail -n1)
+  staged_mb=$(du -s -BM /opt/olyvr/staged | cut -f1 | tr -dc 0-9)
+fi
 for d in / /var/lib; do
-  free=$(df -BG --output=avail "$d" | tail -n1 | tr -dc 0-9)
-  [ "$free" -ge "$need" ] || no "$free GB free on $d: TeamMind needs $need"
+  free=$(df -BM --output=avail "$d" | tail -n1 | tr -dc 0-9)
+  [ "$(df --output=target "$d" | tail -n1)" != "$staged_on" ] || free=$((free + staged_mb))
+  [ "$free" -ge $((need * 1024)) ] || no "$((free / 1024)) GB free on $d: TeamMind needs $need"
 done
 
 # ---------- ports ----------
@@ -113,7 +120,8 @@ if [ -n "$main16" ]; then
         no "PostgreSQL 16 holds other databases ($others): the bootstrap would set listen_addresses = 'localhost' and restart it, cutting off their clients. Use another server, or set HOST_FORCE=1 to share the cluster and leave its settings alone"
       fi
     fi
-    if [ -n "$(psql_q "select 1 from pg_database where datname = 'teammind'")" ] && [ ! -f "$MARKS/postgresql.done" ]; then
+    # On a server we set up, a first run may have made it and failed before its marker: ours either way.
+    if [ "$ours" = 0 ] && [ -n "$(psql_q "select 1 from pg_database where datname = 'teammind'")" ]; then
       if [ "$HOST_FORCE" = 1 ]; then warn "a database named teammind exists that this bootstrap didn't make; HOST_FORCE=1: it will be used"
       else no "a database named teammind exists that this bootstrap didn't make"; fi
     fi

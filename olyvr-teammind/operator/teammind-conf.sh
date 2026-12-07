@@ -104,7 +104,8 @@ BROWSER_SESSION=${BROWSER_SESSION:-0}
 if [ "$CLOUD" = host ]; then
   # An existing server, reached as you reach it with ssh: HOST is its address or an alias in ~/.ssh/config.
   [ -n "${HOST:-}" ] || die "HOST is required with CLOUD=host: the server's address, or its alias in ~/.ssh/config"
-  [[ $HOST =~ ^[A-Za-z0-9._@:-]+$ && $HOST != -* ]] || die "HOST: an address or ssh alias (letters, digits, . _ - :)"
+  [[ $HOST != *@* ]] || die "HOST: the address alone; put the user in SSH_USER (HOST=${HOST#*@} SSH_USER=${HOST%%@*})"
+  [[ $HOST =~ ^[A-Za-z0-9._:-]+$ && $HOST != -* ]] || die "HOST: an address or ssh alias (letters, digits, . _ - :)"
   ssh_g=$(ssh -G "$HOST" 2>/dev/null) || die "ssh -G $HOST failed"
   SSH_USER=${SSH_USER:-$(printf '%s\n' "$ssh_g" | awk '$1 == "user" {print $2; exit}')}
   [[ $SSH_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SSH_USER $SSH_USER isn't a user name"
@@ -112,7 +113,7 @@ if [ "$CLOUD" = host ]; then
   if [ -z "${PUBLIC_IP:-}" ]; then
     h=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostname" {print $2; exit}')
     if [[ $h =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then PUBLIC_IP=$h
-    else PUBLIC_IP=$(dig +short A "$h" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1); fi
+    else PUBLIC_IP=$({ dig +short A "$h" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' || true; } | tail -n1); fi
     [ -n "$PUBLIC_IP" ] || die "can't find an IPv4 address for $HOST ($h): set PUBLIC_IP"
   fi
   [[ $PUBLIC_IP =~ ^[0-9]+(\.[0-9]+){3}$ ]] || die "PUBLIC_IP $PUBLIC_IP isn't an IPv4 address"

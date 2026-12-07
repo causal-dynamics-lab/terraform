@@ -76,9 +76,13 @@ rm -f "$READY" "$FAILED"
 trap 'rc=$?; if [ $rc -ne 0 ]; then echo "== bootstrap FAILED (exit $rc) near line ${BASH_LINENO[0]}"; date -u +%FT%TZ > "$FAILED"; fi' EXIT
 
 # Root runs these scripts, so only root may change them, or the folders above them: whoever could would get root on
-# the next run. /opt/olyvr was olyvr's own before; it is root's now (the users step gives olyvr read access).
+# the next run. /opt/olyvr was olyvr's own (700) before; it is root's now, and the olyvr group may read it, so
+# olyvr.service still reaches app/ if this run stops before the users step sets it again.
 HERE=$(dirname "$(readlink -f "$0")")
-[ ! -d "$OLYVR_HOME" ] || { chown root "$OLYVR_HOME"; chmod go-w "$OLYVR_HOME"; }
+if [ -d "$OLYVR_HOME" ]; then
+  if getent group olyvr >/dev/null; then chown root:olyvr "$OLYVR_HOME"; chmod 750 "$OLYVR_HOME"
+  else chown root "$OLYVR_HOME"; chmod go-w "$OLYVR_HOME"; fi
+fi
 p=$HERE
 while :; do
   if [ "$(stat -c %u "$p")" != 0 ] || [ $((0$(stat -c %a "$p") & 022)) != 0 ]; then echo "$p must be root's, not writable by others" >&2; exit 1; fi

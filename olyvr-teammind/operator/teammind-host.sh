@@ -221,11 +221,12 @@ else
   if [ "$TLS_MODE" = letsencrypt ]; then
     say "DNS: $DOMAIN"
     # Every A record, not one: Let's Encrypt may ask any of them, and a leftover one fails the certificate.
-    got=$(dig +short @1.1.1.1 A "$DOMAIN" | grep -E '^[0-9.]+$' | sort -u | paste -sd' ' -)
+    # (|| true: grep finds nothing when there is no record, and pipefail would end the script without a word.)
+    got=$({ dig +short @1.1.1.1 A "$DOMAIN" | grep -E '^[0-9.]+$' || true; } | sort -u | paste -sd' ' -)
     [ "$got" = "$PUBLIC_IP" ] \
       || die "$DOMAIN points at ${got:-nothing}: it needs exactly one A record,  $DOMAIN  A  $PUBLIC_IP  (Let's Encrypt checks it); rerun once it does"
     # Let's Encrypt tries IPv6 first: an AAAA record must be this server's own, or the challenge goes elsewhere.
-    v6=$(dig +short @1.1.1.1 AAAA "$DOMAIN" | grep : | sort -u | paste -sd' ' -)
+    v6=$({ dig +short @1.1.1.1 AAAA "$DOMAIN" | grep : || true; } | sort -u | paste -sd' ' -)
     if [ -n "$v6" ]; then
       mine=$(on_host "ip -6 -o addr show scope global" | awk '{print $4}' | cut -d/ -f1)
       for a in $v6; do
