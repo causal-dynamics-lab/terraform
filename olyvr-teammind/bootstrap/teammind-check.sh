@@ -33,6 +33,11 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
   if sudo test -f /var/lib/olyvr/rotation-required; then
     reasons+=("secrets to rotate after a --sanitize restore (sudo cat /var/lib/olyvr/rotation-required; then sudo teammind-restore --rotation-done)")
   fi
+  # An existing server (CLOUD=host) keeps its secrets in files: root's alone, or anyone with that access has them.
+  if sudo test -d /etc/olyvr/secrets; then
+    loose=$(sudo find /etc/olyvr/secrets \( ! -user root -o -perm /077 \) -printf '%p ' 2>/dev/null)
+    [ -z "$loose" ] || reasons+=("not root's alone: ${loose% } (sudo chown -R root:root /etc/olyvr/secrets; sudo chmod -R go= /etc/olyvr/secrets)")
+  fi
   status=$(sudo cat /var/lib/olyvr/backup-status.json 2>/dev/null || echo '{}')
   hours_since() { echo $(( ($(date +%s) - $(date -d "$1" +%s)) / 3600 )); }
   last=$(echo "$status" | jq -r '.last_success.time // empty')

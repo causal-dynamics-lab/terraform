@@ -92,7 +92,7 @@ jobs:
               backup_age_recipients = ["age10fxeyeg5hezcm2jc69ffg52yw8sfndl8h9554hp254rm5rhwc50qypju46"],
               backup_schedule = "15 3 * * *", backup_max_age_hours = 26, backup_ping_url = "", pull_ssh_public_key = "ssh-ed25519 AAAA pc",
               name = "teammind", grafana_secret = "grafana-connection",
-              scripts = { for f in ["bootstrap.sh", "olyvr.service", "olyvr-memory.logrotate", "certbot-deploy.sh", "teammind-check.sh", "aws-cli.pub.asc"] : f => file("${path.module}/olyvr-teammind/bootstrap/${f}") }
+              scripts = { for f in ["bootstrap.sh", "olyvr.service", "olyvr-memory.logrotate", "certbot-deploy.sh", "aws-cli.pub.asc"] : f => file("${path.module}/olyvr-teammind/bootstrap/${f}") }
             })
           }
           variable "cloud" {}

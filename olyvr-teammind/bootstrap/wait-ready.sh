@@ -3,10 +3,20 @@
 # fails with the bootstrap log's tail on /var/lib/olyvr/teammind-failed or when the time is up.
 #
 #   READY_PRIVATE_KEY_FILE=<key or empty> wait-ready.sh <ip> <user> <timeout seconds> <known_hosts file>
+#
+# A new VM's host key is pinned into the known_hosts file on first contact (it starts empty). With KEEP_KNOWN_HOSTS=1
+# the file already holds the pinned key (teammind-host.sh pins an existing server's first) and only that key is
+# accepted. <ip> may be an ssh alias.
 set -euo pipefail
 ip=$1; user=$2; timeout=$3; known=$4; key=${READY_PRIVATE_KEY_FILE:-}
-rm -f "$known"; mkdir -p "$(dirname "$known")"; touch "$known"
-opts=(-o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$known" -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR)
+if [ "${KEEP_KNOWN_HOSTS:-0}" = 1 ]; then
+  [ -s "$known" ] || { echo "$known holds no host key: pin it first" >&2; exit 1; }
+  strict=yes
+else
+  rm -f "$known"; mkdir -p "$(dirname "$known")"; touch "$known"
+  strict=accept-new
+fi
+opts=(-o "StrictHostKeyChecking=$strict" -o "UserKnownHostsFile=$known" -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR)
 [ -n "$key" ] && opts+=(-i "$key")
 end=$((SECONDS + timeout))
 while :; do

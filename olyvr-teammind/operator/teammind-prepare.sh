@@ -12,12 +12,13 @@
 # Officer on the vault. With letsencrypt and DNS kept elsewhere, it also creates the server's address
 # first, so the A record can be added before the apply. It prints the apply to run next, then teammind-finish.sh.
 #
-# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN, MEMORY_ARCHIVE's tag or OLYVR_RUN
-# changed. An empty MEMORY_RUN means the newest Memory API release run the first time, and the run staged then on every
+# Safe to rerun: it skips what exists, and restages the bundle only when MEMORY_RUN, MEMORY_ARCHIVE (its tag or its
+# bytes) or OLYVR_RUN changed. An empty MEMORY_RUN means the newest Memory API release run the first time, and the run staged then on every
 # rerun. MEMORY_ARCHIVE (an archive file Cielara sent) stages that file instead, with no GitHub access.
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
+[ "$CLOUD" != host ] || die "CLOUD=host is an existing server: run operator/teammind-host.sh $1"
 
 need terraform age-keygen curl jq dig
 # GitHub only to download a release run's artifacts: the memory release's, unless MEMORY_ARCHIVE or ARTIFACTS is set,
@@ -171,23 +172,7 @@ TF_DATA_DIR=$BACKUPS_DATA_DIR terraform -chdir="$BACKUPS_ROOT" apply -var-file="
 
 # ---------- age keys ----------
 say "Backup encryption keys"
-if [ ! -f "$AGE_KEY" ]; then
-  mkdir -p "$(dirname "$AGE_KEY")" && chmod 700 "$(dirname "$AGE_KEY")"
-  age-keygen -o "$AGE_KEY" 2>/dev/null
-  echo "made your age key: $AGE_KEY"
-fi
-AGE_RECIPIENT=$(age-keygen -y "$AGE_KEY")
-if [ -z "${BREAKGLASS_RECIPIENT:-}" ]; then
-  bg=~/teammind-backup-breakglass.key
-  if [ ! -f "$bg" ]; then
-    age-keygen -o "$bg" 2>/dev/null
-    echo "made the break-glass key: $bg"
-    echo "  MOVE IT OFFLINE (a 1Password item), then delete it here and set BREAKGLASS_RECIPIENT in $CONF"
-  fi
-  BREAKGLASS_RECIPIENT=$(age-keygen -y "$bg")
-fi
-[[ $BREAKGLASS_RECIPIENT =~ ^age1[0-9a-z]+$ ]] || die "BREAKGLASS_RECIPIENT isn't an age public key"
-[ "$BREAKGLASS_RECIPIENT" != "$AGE_RECIPIENT" ] || die "the break-glass key must differ from yours"
+age_keys   # teammind-conf.sh: AGE_RECIPIENT, BREAKGLASS_RECIPIENT
 
 # ---------- bundle ----------
 say "The bundle"
@@ -218,15 +203,7 @@ if [[ -z ${MEMORY_RUN:-} && -z ${ARTIFACTS:-} && -z $MEMORY_ARCHIVE ]]; then
       -q '"\(.head_branch), \(.created_at[:10])"')); set MEMORY_RUN to pin another"
   fi
 fi
-if [ -n "$MEMORY_ARCHIVE" ]; then
-  # Keyed on the release tag in the name (teammind-stage.sh reads it with the same pattern), not the file: once it is
-  # staged, the file may go, and a rerun that changes something else doesn't need it.
-  [[ $(basename "$MEMORY_ARCHIVE") =~ ^reasonara-memory-(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)-linux-x86_64\.tar\.gz$ ]] \
-    || die "MEMORY_ARCHIVE is reasonara-memory-<tag>-linux-x86_64.tar.gz, named as it was sent"
-  stage_key="memory_archive=${BASH_REMATCH[1]} olyvr_run=${OLYVR_RUN:-}"
-else
-  stage_key="memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"
-fi
+stage_key=$(stage_key "$bundle_vars")   # teammind-conf.sh
 if [ -n "${ARTIFACTS:-}" ]; then
   [[ -n ${ARTIFACTS_SHA256:-} && -n ${MEMORY_RELEASE:-} ]] || die "with ARTIFACTS, set ARTIFACTS_SHA256 and MEMORY_RELEASE"
   echo "using ARTIFACTS from $CONF"
@@ -292,12 +269,8 @@ if ! key=$(read_key) || [ -z "$key" ]; then
   esac
   echo "stored $LLM_KEY_SECRET"
 fi
-models=$(curl -sf -H @<(printf "Authorization: Bearer %s\n" "$key") "${LLM_BASE_URL%/}/models") \
-  || die "the endpoint didn't answer: ${LLM_BASE_URL%/}/models"
+check_model "$key"   # teammind-conf.sh
 unset key
-printf '%s' "$models" | jq -e --arg m "$LLM_MODEL" '.data[] | select(.id == $m)' >/dev/null \
-  || die "the endpoint doesn't list $LLM_MODEL. It lists: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')"
-echo "the endpoint lists $LLM_MODEL"
 
 # ---------- the variables ----------
 say "Writing $CLOUD/$NAME.tfvars"

@@ -24,3 +24,7 @@ olyvr-teammind/*/*.conf
 
 # Python bytecode (operator/teammind-unpack.py)
 __pycache__/
+# olyvr-teammind/host: per-server staged bundles, their records and pinned host keys (operator/teammind-host.sh)
+olyvr-teammind/host/bundles/
+olyvr-teammind/host/.known-hosts/
+olyvr-teammind/host/*.bundle

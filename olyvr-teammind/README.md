@@ -5,6 +5,9 @@ with pgvector, runs Olyvr headless (the newest public beta AppImage by default, 
 its gate, sets up TLS, makes the reader token, and prints the TeamMind URL. The apply waits until the VM
 reports ready and fails, with the bootstrap log's tail, when it doesn't.
 
+An Ubuntu 24.04 server that already exists (DigitalOcean, Hostinger, Hetzner, an office machine) gets the same setup
+without Terraform: "An existing server" below.
+
 Plan and decisions: [docs/teammind-terraform-setup.md](docs/teammind-terraform-setup.md) (written while this lived in
 the Olyvr repository; source mode, which it describes, is gone: a server installs only from a bundle).
 
@@ -14,13 +17,15 @@ olyvr-teammind/
 │  ├─ bootstrap.sh       every step, idempotent; markers hold a digest of each step's inputs
 │  ├─ cloud-init.yaml.tftpl  what the VM boots with: the inputs file and these scripts
 │  ├─ olyvr.service, olyvr-memory.logrotate, certbot-deploy.sh
-│  ├─ teammind-check.sh  health and readiness
+│  ├─ teammind-check.sh  health and readiness (installed from the bundle)
+│  ├─ teammind-preflight.sh  whether an existing server can take TeamMind (CLOUD=host)
 │  ├─ teammind-backup.sh, teammind-restore.sh, teammind-check-sftp.sh   installed from the bundle, not user data
 │  ├─ teammind-monitoring.sh  Grafana Alloy: metrics and logs to Grafana Cloud (from the bundle too)
 │  └─ wait-ready.sh      the readiness check Terraform runs from your machine
 ├─ operator/             run on your machine, never on the server
 │  ├─ teammind-prepare.sh  everything before the apply, from one settings file (teammind.conf.example on GCP, teammind.conf.aws.example on AWS, teammind.conf.azure.example on Azure)
 │  ├─ teammind-finish.sh   everything after it: signing key, reader token, checks
+│  ├─ teammind-host.sh   an existing server, over ssh, from teammind.conf.host.example
 │  ├─ teammind-unpack.py checks a backup set's signature and digests and streams it, decrypted, to teammind-restore
 │  ├─ teammind-stage.sh  stages the bundle a server installs
 │  └─ teammind-pull.sh   pulls the encrypted sets to a PC or NAS
@@ -28,6 +33,7 @@ olyvr-teammind/
 │  ├─ backend.tf         where the state lives (backend.hcl.example; see "State")
 │  └─ backups/           the durable bucket, its own root, applied once per environment
 │                        (azure/ and azure/backups/ also have terraform.tfvars.example, to apply without the scripts)
+├─ host/                 existing servers' settings, staged bundles and pinned host keys (git-ignored)
 └─ monitoring/           Grafana Cloud alerts, PagerDuty and the outside checks, for every server (state in GCS)
 ```
 
@@ -70,6 +76,51 @@ exists and restages only when the runs change.
 `teammind-finish.sh` adds the server's backup signing key to `~/.config/teammind/allowed_signers`, saves the reader
 token to `~/.config/teammind/<name>.token` (mode 600), runs `teammind-check` on the VM and the gate check from your
 machine, and with `BROWSER_SESSION=1` turns on browser access to the server's Olyvr.
+
+## An existing server
+
+A server someone already has, an Ubuntu 24.04 VM at DigitalOcean, Hostinger, Hetzner or in an office, gets the
+same bootstrap with `CLOUD=host`. Nothing is created: the server, its address, its DNS record and its firewall stay
+its owner's. From your machine:
+
+```bash
+cp operator/teammind.conf.host.example host/<name>.conf && $EDITOR host/<name>.conf   # git-ignored
+operator/teammind-host.sh host/<name>.conf
+```
+
+`HOST` is the server's address or its alias in `~/.ssh/config`, `SSH_USER` a user with sudo without a password
+(default: the one ssh uses). Readers and the A record need the public address: when `HOST` reaches the server by a
+private one (a VPN), set `PUBLIC_IP`. The script:
+
+1. pins the server's host key in `host/.known-hosts/<name>` (delete it after rebuilding the server) and checks sudo;
+2. runs `bootstrap/teammind-preflight.sh` on the server, before anything of ours is there. It refuses anything but
+   Ubuntu 24.04 on x86_64 in a full VM (not an OpenVZ or LXC container), under 4 GB of memory or 20 GB free, the
+   gate port, 9420 or (letsencrypt) 80 in use, PostgreSQL other than an empty 16/main on 5432, and an `olyvr` user it
+   didn't make; it warns under 8 GB without swap, and when `ufw` blocks a port TeamMind needs. It never changes a
+   firewall: open 22 to you, the gate port to readers and, with letsencrypt, 80 to everyone, in the provider's
+   firewall and in `ufw` if it is on. `HOST_FORCE=1` lets a PostgreSQL 16 holding other databases through; the
+   bootstrap then adds its database and leaves the cluster's `listen_addresses` and `shared_buffers` alone;
+3. makes the age keys if missing, and checks the model with its key;
+4. stages the bundle into `host/bundles/`, with `teammind-prepare.sh`'s reuse rule;
+5. copies `bootstrap/` to `/opt/olyvr/bootstrap/` and the bundle to `/opt/olyvr/staged/`, unpacked by root so the
+   files are root's whatever their uid here;
+6. writes the secrets to `/etc/olyvr/secrets/<name>` (root, 600: `LLM_KEY_FILE`, `TLS_PEM_FILE`,
+   `BACKUP_REMOTES_FILE`, `GRAFANA_ENV_FILE`; with no `LLM_KEY_FILE` the key on the server is kept, or it asks) and
+   `/etc/olyvr/bootstrap.env`;
+7. with letsencrypt, checks `DOMAIN` resolves to the server, or prints the record to add;
+8. runs `bootstrap.sh` as the transient unit `teammind-bootstrap` (a dropped ssh doesn't stop it; a run still going
+   is followed, not started again), follows its log and waits for the ready marker;
+9. runs `teammind-finish.sh`.
+
+A host has no bucket of its own: set `BACKUP_TARGETS` with the rclone remotes they name in `BACKUP_REMOTES_FILE` (an
+SFTP host, a bucket with a key), or `PULL_SSH_PUBLIC_KEY` for a PC that pulls (the server keeps 7 days of sets), or
+both; the bootstrap refuses a host with neither. To change the server, edit the settings and rerun the script: the bootstrap
+redoes only the steps whose inputs changed ("Changing a running server"), a new key file included.
+
+There is no destroy. To give the server back as it was: `systemctl disable --now olyvr`, remove `olyvr.service`,
+`/opt/olyvr`, `/var/lib/olyvr`, `/etc/olyvr`, `/var/backups/teammind`, the `olyvr` and `teammind-pull` users, the
+cron files `/etc/cron.d/teammind-*`, `/etc/logrotate.d/olyvr-memory`, and the `teammind` database and role
+(`DROP DATABASE teammind; DROP ROLE teammind;`), and PostgreSQL itself if it came with TeamMind.
 
 ## State
 
@@ -246,6 +297,10 @@ and redoes itself when they change:
 A failed bootstrap leaves the VM up with the log in `/var/log/teammind-bootstrap.log`; fix the cause and run it
 again. No step is destructive on a rerun.
 
+The bootstrap runs as root, so it refuses to run when it, a file beside it, or a folder above it is not root's or is
+writable by others. `/opt/olyvr` was `olyvr`'s own (mode 700) on servers set up before this check: the next run gives
+it to root (`root:olyvr`, 750), so the `olyvr` user can no longer swap the scripts or tools root runs.
+
 ## Opening the server's Olyvr
 
 The server's Olyvr (Settings, the memory server, its data sources, Insights) answers on the VM's loopback port
@@ -420,4 +475,5 @@ database goes with the disk; the sets in the bucket and every other destination 
 
 `.github/workflows/olyvr-teammind.yml`: the three roots' shared files are identical, `terraform fmt`,
 `terraform validate` on all seven roots, tflint, shellcheck (bootstrap and operator scripts), `teammind-unpack.py`
-compiles, and the cloud-init template renders to YAML under AWS's user-data cap. Applies are by hand: a VM plus a venv build costs real time and money.
+compiles, and the cloud-init template renders to YAML under AWS's user-data cap (about 14.5 of its 15 KiB budget:
+`teammind-check.sh` comes from the bundle to stay under it). Applies are by hand: a VM plus a venv build costs real time and money.

@@ -3,6 +3,9 @@
 #
 #   operator/teammind-finish.sh <cloud>/<name>.conf      # gcp, aws or azure
 #
+# teammind-host.sh runs it at its end for an existing server (CLOUD=host): the address then comes from the settings,
+# not from Terraform's outputs.
+#
 # Adds the server's backup signing key to ~/.config/teammind/allowed_signers (a restore refuses sets from a key not
 # there), saves the reader token to ~/.config/teammind/<name>.token (mode 600), runs teammind-check on the VM and the
 # gate check from this machine, and, with BROWSER_SESSION=1, lets the server's Olyvr open in a browser through an
@@ -10,22 +13,31 @@
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
-need terraform ssh jq
+need ssh jq
 
-cd "$ROOT"
-export TF_DATA_DIR=$SERVER_DATA_DIR
-out=$(terraform output -json) || die "no outputs: run the apply first (cd $ROOT; TF_DATA_DIR=$SERVER_DATA_DIR terraform apply -var-file=$NAME.tfvars)"
-o() { printf '%s' "$out" | jq -r --arg k "$1" '.[$k].value // empty'; }
-ip=$(o public_ip); url=$(o teammind_url)
-[[ -n $ip && -n $url ]] || die "the outputs have no public_ip or teammind_url"
-
-# The readiness check pinned the VM's host key here (a path that doesn't follow TF_DATA_DIR).
-known=$ROOT/.terraform/teammind-known-hosts
-ssh_opts=(-i "$SSH_PRIVATE_KEY_FILE" -o BatchMode=yes -o ConnectTimeout=15)
+if [ "$CLOUD" = host ]; then
+  # ssh by HOST (an alias keeps its port and jump settings), with the host key teammind-host.sh pinned.
+  ip=$PUBLIC_IP; target=$HOST; url="https://${DOMAIN:-$PUBLIC_IP}:$GATE_PORT"
+  known=$KNOWN
+  [ -s "$known" ] || die "no pinned host key in $known: run operator/teammind-host.sh $1 first"
+  ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15)
+  [ -z "$SSH_PUBLIC_KEY_FILE" ] || ssh_opts+=(-i "$SSH_PRIVATE_KEY_FILE")
+else
+  need terraform
+  cd "$ROOT"
+  export TF_DATA_DIR=$SERVER_DATA_DIR
+  out=$(terraform output -json) || die "no outputs: run the apply first (cd $ROOT; TF_DATA_DIR=$SERVER_DATA_DIR terraform apply -var-file=$NAME.tfvars)"
+  o() { printf '%s' "$out" | jq -r --arg k "$1" '.[$k].value // empty'; }
+  ip=$(o public_ip); url=$(o teammind_url); target=$ip
+  [[ -n $ip && -n $url ]] || die "the outputs have no public_ip or teammind_url"
+  # The readiness check pinned the VM's host key here (a path that doesn't follow TF_DATA_DIR).
+  known=$ROOT/.terraform/teammind-known-hosts
+  ssh_opts=(-i "$SSH_PRIVATE_KEY_FILE" -o BatchMode=yes -o ConnectTimeout=15)
+fi
 if [ -s "$known" ]; then ssh_opts+=(-o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes)
 else ssh_opts+=(-o StrictHostKeyChecking=accept-new); fi
 # shellcheck disable=SC2029  # the commands are meant to run on the VM
-on_vm() { ssh "${ssh_opts[@]}" "$SSH_USER@$ip" "$@"; }
+on_vm() { ssh "${ssh_opts[@]}" "$SSH_USER@$target" "$@"; }
 
 mkdir -p "$CONFIG_DIR" && chmod 700 "$CONFIG_DIR"
 
@@ -47,7 +59,7 @@ if [ "$BROWSER_SESSION" = 1 ]; then
   on_vm 'sudo install -d /etc/systemd/system/olyvr.service.d
     printf "[Service]\nEnvironment=OLYVR_BROWSER_SESSION=1\n" | sudo tee /etc/systemd/system/olyvr.service.d/browser.conf >/dev/null
     sudo systemctl daemon-reload && sudo systemctl restart olyvr'
-  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 $SSH_USER@$ip   then http://127.0.0.1:9420/"
+  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 $SSH_USER@$target   then http://127.0.0.1:9420/"
 fi
 
 say "teammind-check on the VM"
@@ -68,7 +80,7 @@ cat <<EOF
 Server:   $NAME ($ip)
 Address:  $url
 Token:    $token_file   (put it in a 1Password item with the address, and share that with the team)
-Logs:     ssh $SSH_USER@$ip sudo tail -f /var/log/teammind-bootstrap.log
+Logs:     ssh $SSH_USER@$target sudo tail -f /var/log/teammind-bootstrap.log
 
 Next: add the team's data sources in the server's Olyvr (runbook, step 7)$([ "$BROWSER_SESSION" = 1 ] || echo "; set BROWSER_SESSION=1 and rerun this to open it in a browser").
 EOF

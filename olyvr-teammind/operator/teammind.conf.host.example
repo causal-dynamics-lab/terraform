@@ -1,0 +1,76 @@
+# One TeamMind server on an Ubuntu 24.04 server that already exists (a DigitalOcean droplet, a Hostinger VPS, a
+# Hetzner server, a machine in your office), for teammind-host.sh. Nothing is created around it: the server, its
+# address, its DNS record and its firewall stay yours. Copy it as host/<name>.conf (git-ignored) and fill it in:
+#
+#   cp operator/teammind.conf.host.example host/teammind.conf && $EDITOR host/teammind.conf
+#   operator/teammind-host.sh host/teammind.conf
+#
+# Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
+# around =, and quote values with spaces.
+#
+# What the server needs: Ubuntu 24.04 on x86_64, a full VM (KVM; not an OpenVZ or LXC container), 4 GB of memory
+# (8 GB recommended; under 8 GB, 2 GB of swap), 20 GB free, ports 80 and the gate port free, and no PostgreSQL but
+# an empty 16. teammind-host.sh checks all of it before it copies anything.
+# Its firewall (the provider's, and ufw if it is on) must let in 22/tcp from you, GATE_PORT/tcp from readers, and
+# with letsencrypt 80/tcp from anywhere. teammind-host.sh reports what ufw blocks; it never changes a firewall.
+
+CLOUD=host                         # required
+NAME=teammind                      # required: the server's name, in backups and monitoring
+
+# Reaching the server
+HOST=                              # required: its address, or its alias in ~/.ssh/config
+SSH_USER=                          # a user with sudo without a password; default: the one ssh uses for HOST
+SSH_PUBLIC_KEY_FILE=               # default: the key your ssh config gives HOST
+PUBLIC_IP=                         # default: HOST's address. Required when HOST reaches it by a private address
+                                   # (a VPN, an internal network): readers and the DNS record need the public one
+
+# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the archive
+# file Cielara sent you. Staged on this machine into host/bundles/ and copied to the server.
+MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
+                                   # and on reruns the run staged then. For a newer release: set it, or delete
+                                   # host/<name>.bundle
+MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
+                                   # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
+OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
+OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
+
+# The model: an OpenAI-compatible endpoint and a model id it lists
+LLM_BASE_URL=https://llm-proxy.cielara-dev.net/t/shared/v1
+LLM_MODEL=gpt-6-luna
+LLM_KEY_SECRET=teammind-llm-key    # its name on the server: /etc/olyvr/secrets/<this>
+LLM_KEY_FILE=                      # a file holding the key. Empty: the key already on the server, else you are asked.
+                                   # A new file here, then a rerun, rotates the key
+
+# TLS. Default letsencrypt: a certificate every computer trusts, for DOMAIN, whose A record you add (teammind-host.sh
+# prints it). No domain yet? self_signed (each colleague's Olyvr pins the gate's certificate on first connect).
+# provided: a certificate you have
+TLS_MODE=letsencrypt
+DOMAIN=                            # required with letsencrypt: for example teammind.example.com
+ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
+TLS_SECRET=teammind-tls            # with provided: its name on the server
+TLS_PEM_FILE=                      # with provided: one file holding the private key and the certificate chain
+
+GATE_PORT=8013                     # where readers connect
+
+# PostgreSQL. 1 lets an existing PostgreSQL 16 that holds other databases through: TeamMind adds its own database
+# and leaves the cluster's settings (listen_addresses, shared_buffers) as they are. Only after you have looked
+HOST_FORCE=0
+
+# Backups are encrypted to your age key and a break-glass key kept offline. A server of your own has no bucket, so
+# set BACKUP_TARGETS (rclone remotes defined in BACKUP_REMOTES_FILE: an SFTP host, a bucket with a key), or
+# PULL_SSH_PUBLIC_KEY (a PC pulls the sets; the server keeps 7 days of them), or both
+AGE_KEY=~/.config/teammind/age.key # made if missing
+BREAKGLASS_RECIPIENT=              # age1… public key; empty: made at ~/teammind-backup-breakglass.key (move it offline)
+BACKUP_TARGETS=                    # space-separated <remote>:<path>, for example "nas:/teammind"
+BACKUP_REMOTES_FILE=               # an rclone.conf fragment defining those remotes; stored on the server as
+BACKUP_REMOTE_SECRET=teammind-backup-remotes
+PULL_SSH_PUBLIC_KEY=               # the pulling PC's key, a whole "ssh-ed25519 AAAA… comment" line
+BACKUP_SCHEDULE="15 3 * * *"       # cron, the server's time zone
+BACKUP_MAX_AGE_HOURS=26            # teammind-check says not ready when the last good backup is older
+BACKUP_PING_URL=                   # https:// dead-man's switch (healthchecks.io and the like)
+
+GRAFANA_ENV_FILE=                  # optional: the Grafana Cloud connection (runbook, Monitoring); stored as
+GRAFANA_SECRET=teammind-grafana
+
+# teammind-finish.sh (run at the end): 1 to open the server's Olyvr in a browser through an ssh tunnel
+BROWSER_SESSION=0
