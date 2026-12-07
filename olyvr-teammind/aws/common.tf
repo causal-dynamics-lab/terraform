@@ -31,11 +31,10 @@ locals {
     pull_ssh_public_key   = var.pull_ssh_public_key
     name                  = var.name
     grafana_secret        = var.grafana_secret
-    # teammind-backup, teammind-restore, teammind-check-sftp and teammind-monitoring are installed from the bundle
-    # (bootstrap.sh, step 9).
+    # teammind-backup, teammind-restore, teammind-check-sftp, teammind-monitoring and teammind-check are installed
+    # from the bundle (bootstrap.sh, steps 8 and 9): AWS caps user data at 16 KiB.
     scripts = {
-      for f in ["bootstrap.sh", "olyvr.service", "olyvr-memory.logrotate", "certbot-deploy.sh",
-      "teammind-check.sh", "aws-cli.pub.asc"] :
+      for f in ["bootstrap.sh", "olyvr.service", "olyvr-memory.logrotate", "certbot-deploy.sh", "aws-cli.pub.asc"] :
       f => file("${path.module}/../bootstrap/${f}")
     }
   })

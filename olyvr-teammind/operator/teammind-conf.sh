@@ -1,5 +1,6 @@
-# Sourced by teammind-prepare.sh and teammind-finish.sh: reads a server's .conf (teammind.conf.example) and fills
-# in the defaults. Sets ROOT (the server root), BACKUPS_ROOT and the TF_DATA_DIR of each.
+# Sourced by teammind-prepare.sh, teammind-host.sh and teammind-finish.sh: reads a server's .conf
+# (teammind.conf.example, or teammind.conf.host.example for an existing server) and fills in the defaults. Sets ROOT
+# (the server root), BACKUPS_ROOT and the TF_DATA_DIR of each; for CLOUD=host, HOST, SSH_USER, PUBLIC_IP and KNOWN.
 # shellcheck shell=bash disable=SC2034  # the variables are for the scripts that source this
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -12,12 +13,13 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)   # olyvr-teammind/
 # shellcheck disable=SC1090
 . "$CONF"
 
-case ${CLOUD:-} in gcp|aws|azure) ;; *) die "CLOUD is gcp, aws or azure" ;; esac
+case ${CLOUD:-} in gcp|aws|azure|host) ;; *) die "CLOUD is gcp, aws, azure, or host (an existing server)" ;; esac
 [ -n "${NAME:-}" ] || die "NAME is required"
 [[ $NAME =~ ^[a-z][a-z0-9-]{0,40}$ ]] || die "NAME: lowercase letters, digits and -, starting with a letter"
 [ "$CLOUD" != gcp ] || [ -n "${PROJECT:-}" ] || die "PROJECT is required on gcp"
 
-case $CLOUD in gcp) REGION=${REGION:-us-east1} ;; aws) REGION=${REGION:-us-east-1} ;; azure) REGION=${REGION:-eastus2} ;; esac
+case $CLOUD in gcp) REGION=${REGION:-us-east1} ;; aws) REGION=${REGION:-us-east-1} ;; azure) REGION=${REGION:-eastus2} ;;
+  host) REGION="" ;; esac
 ZONE=${ZONE:-$REGION-b}
 if [ "$CLOUD" = azure ]; then
   # Storage accounts and Key Vaults have global names: storage 3-24 lowercase letters and digits, a vault 3-24 letters,
@@ -50,7 +52,7 @@ if [ "$CLOUD" = azure ]; then
   [[ $KEY_VAULT =~ ^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$ && $KEY_VAULT != *--* ]] \
     || die "KEY_VAULT $KEY_VAULT: 3-24 letters, digits and -, starting with a letter, ending with a letter or digit"
   [[ -z ${DNS_ZONE:-} || -n ${DNS_ZONE_RESOURCE_GROUP:-} ]] || die "DNS_ZONE needs DNS_ZONE_RESOURCE_GROUP"
-else
+elif [ "$CLOUD" != host ]; then
   STATE_BUCKET=${STATE_BUCKET:-$NAME-tfstate}
   BACKUP_BUCKET=${BACKUP_BUCKET:-$NAME-teammind-backups}
   BUNDLE_BUCKET=${BUNDLE_BUCKET:-$NAME-teammind-bundles}
@@ -77,10 +79,10 @@ ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}
 AGE_KEY=${AGE_KEY/#\~/$HOME}
 case $CLOUD in gcp) MACHINE_TYPE=${MACHINE_TYPE:-e2-standard-2} ;; aws) MACHINE_TYPE=${MACHINE_TYPE:-t3.large} ;;
-  azure) MACHINE_TYPE=${MACHINE_TYPE:-Standard_B2ms} ;; esac
+  azure) MACHINE_TYPE=${MACHINE_TYPE:-Standard_B2ms} ;; host) MACHINE_TYPE="" ;; esac
 GATE_PORT=${GATE_PORT:-8013}
 [[ $GATE_PORT =~ ^[1-9][0-9]{0,4}$ && $GATE_PORT -le 65535 ]] || die "GATE_PORT is a port number, 1-65535"
-SSH_USER=${SSH_USER:-ubuntu}
+[ "$CLOUD" = host ] || SSH_USER=${SSH_USER:-ubuntu}
 DISK_GB=${DISK_GB:-50}
 VPC_CIDR=${VPC_CIDR:-10.80.0.0/16}
 [[ $DISK_GB =~ ^[1-9][0-9]*$ ]] || die "DISK_GB is a number of GB"
@@ -99,11 +101,37 @@ case $CLOUD in
     [[ $MACHINE_TYPE == Standard_* ]] || die "MACHINE_TYPE $MACHINE_TYPE isn't an Azure size; for example Standard_B2ms" ;;
 esac
 BROWSER_SESSION=${BROWSER_SESSION:-0}
-if [ -z "${SSH_PUBLIC_KEY_FILE:-}" ]; then
+if [ "$CLOUD" = host ]; then
+  # An existing server, reached as you reach it with ssh: HOST is its address or an alias in ~/.ssh/config.
+  [ -n "${HOST:-}" ] || die "HOST is required with CLOUD=host: the server's address, or its alias in ~/.ssh/config"
+  [[ $HOST =~ ^[A-Za-z0-9._@:-]+$ && $HOST != -* ]] || die "HOST: an address or ssh alias (letters, digits, . _ - :)"
+  ssh_g=$(ssh -G "$HOST" 2>/dev/null) || die "ssh -G $HOST failed"
+  SSH_USER=${SSH_USER:-$(printf '%s\n' "$ssh_g" | awk '$1 == "user" {print $2; exit}')}
+  [[ $SSH_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SSH_USER $SSH_USER isn't a user name"
+  # Readers and the A record need the public address; an alias may point at a VPN or private one.
+  if [ -z "${PUBLIC_IP:-}" ]; then
+    h=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostname" {print $2; exit}')
+    if [[ $h =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then PUBLIC_IP=$h
+    else PUBLIC_IP=$(dig +short A "$h" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1); fi
+    [ -n "$PUBLIC_IP" ] || die "can't find an IPv4 address for $HOST ($h): set PUBLIC_IP"
+  fi
+  [[ $PUBLIC_IP =~ ^[0-9]+(\.[0-9]+){3}$ ]] || die "PUBLIC_IP $PUBLIC_IP isn't an IPv4 address"
+  IFS=. read -r o1 o2 _ _ <<< "$PUBLIC_IP"
+  if [ "$o1" = 10 ] || [ "$o1" = 127 ] || [ "$o1" = 0 ] || [ "$o1.$o2" = 192.168 ] || [ "$o1.$o2" = 169.254 ] \
+     || { [ "$o1" = 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ]; } || { [ "$o1" = 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ]; }; then
+    die "$HOST is at $PUBLIC_IP, a private address (a VPN or an internal network?): set PUBLIC_IP to the server's public one"
+  fi
+  KNOWN=$HERE/host/.known-hosts/$NAME   # the host key, pinned on first contact (teammind-host.sh)
+  HOST_FORCE=${HOST_FORCE:-0}
+  [[ $HOST_FORCE =~ ^[01]$ ]] || die "HOST_FORCE is 0 or 1"
+fi
+if [ -z "${SSH_PUBLIC_KEY_FILE:-}" ] && [ "$CLOUD" != host ]; then
   for k in ~/.ssh/id_ed25519.pub ~/.ssh/id_rsa.pub; do [ -f "$k" ] && { SSH_PUBLIC_KEY_FILE=$k; break; }; done
 fi
+SSH_PUBLIC_KEY_FILE=${SSH_PUBLIC_KEY_FILE:-}
 SSH_PUBLIC_KEY_FILE=${SSH_PUBLIC_KEY_FILE/#\~/$HOME}
-[ -f "${SSH_PUBLIC_KEY_FILE:-}" ] || die "no ssh public key: set SSH_PUBLIC_KEY_FILE"
+# A host takes the key your ssh config gives it, unless SSH_PUBLIC_KEY_FILE names one.
+[ -f "$SSH_PUBLIC_KEY_FILE" ] || [[ $CLOUD = host && -z $SSH_PUBLIC_KEY_FILE ]] || die "no ssh public key: set SSH_PUBLIC_KEY_FILE"
 SSH_PRIVATE_KEY_FILE=${SSH_PUBLIC_KEY_FILE%.pub}
 
 ROOT=$HERE/$CLOUD
@@ -111,3 +139,52 @@ BACKUPS_ROOT=$ROOT/backups
 SERVER_DATA_DIR=.terraform-$NAME          # TF_DATA_DIR of the server root, one per server
 BACKUPS_DATA_DIR=.terraform-$BACKUP_ENV   # and of the backups root
 CONFIG_DIR=~/.config/teammind
+
+# The key a staged bundle is recorded under in the record file $1: the memory run or archive, and the Olyvr run. An
+# archive counts by its tag and its SHA-256, so one re-sent under the same name is staged again. Once staged the file
+# may go: a rerun without it keeps the record staged from the same tag (written with or without the SHA-256).
+stage_key() {
+  local rec=$1 tag
+  if [ -z "$MEMORY_ARCHIVE" ]; then echo "memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"; return; fi
+  [[ $(basename "$MEMORY_ARCHIVE") =~ ^reasonara-memory-(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)-linux-x86_64\.tar\.gz$ ]] \
+    || die "MEMORY_ARCHIVE is reasonara-memory-<tag>-linux-x86_64.tar.gz, named as it was sent"
+  tag=${BASH_REMATCH[1]}
+  if [ -f "$MEMORY_ARCHIVE" ]; then
+    echo "memory_archive=$tag sha256=$(sha256sum "$MEMORY_ARCHIVE" | cut -c1-16) olyvr_run=${OLYVR_RUN:-}"
+  else
+    sed -n 's/^# //p' "$rec" 2>/dev/null | grep -xE "memory_archive=${tag//./\\.}( sha256=[0-9a-f]+)? olyvr_run=${OLYVR_RUN:-}" | head -n1 \
+      | grep . || echo "memory_archive=$tag olyvr_run=${OLYVR_RUN:-}"
+  fi
+}
+
+# Your age key (made if missing) and the break-glass recipient (a key made at ~/teammind-backup-breakglass.key when
+# BREAKGLASS_RECIPIENT is empty): sets AGE_RECIPIENT and BREAKGLASS_RECIPIENT, every backup set's two recipients.
+age_keys() {
+  if [ ! -f "$AGE_KEY" ]; then
+    mkdir -p "$(dirname "$AGE_KEY")" && chmod 700 "$(dirname "$AGE_KEY")"
+    age-keygen -o "$AGE_KEY" 2>/dev/null
+    echo "made your age key: $AGE_KEY"
+  fi
+  AGE_RECIPIENT=$(age-keygen -y "$AGE_KEY")
+  if [ -z "${BREAKGLASS_RECIPIENT:-}" ]; then
+    local bg=~/teammind-backup-breakglass.key
+    if [ ! -f "$bg" ]; then
+      age-keygen -o "$bg" 2>/dev/null
+      echo "made the break-glass key: $bg"
+      echo "  MOVE IT OFFLINE (a 1Password item), then delete it here and set BREAKGLASS_RECIPIENT in $CONF"
+    fi
+    BREAKGLASS_RECIPIENT=$(age-keygen -y "$bg")
+  fi
+  [[ $BREAKGLASS_RECIPIENT =~ ^age1[0-9a-z]+$ ]] || die "BREAKGLASS_RECIPIENT isn't an age public key"
+  [ "$BREAKGLASS_RECIPIENT" != "$AGE_RECIPIENT" ] || die "the break-glass key must differ from yours"
+}
+
+# The model endpoint answers with the key $1 and lists LLM_MODEL.
+check_model() {
+  local models
+  models=$(curl -sf -H @<(printf "Authorization: Bearer %s\n" "$1") "${LLM_BASE_URL%/}/models") \
+    || die "the endpoint didn't answer: ${LLM_BASE_URL%/}/models"
+  printf '%s' "$models" | jq -e --arg m "$LLM_MODEL" '.data[] | select(.id == $m)' >/dev/null \
+    || die "the endpoint doesn't list $LLM_MODEL. It lists: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')"
+  echo "the endpoint lists $LLM_MODEL"
+}

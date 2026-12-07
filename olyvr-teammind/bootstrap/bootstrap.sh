@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Sets up one TeamMind server on a bare Ubuntu 24.04 VM: PostgreSQL 16 with pgvector, Olyvr headless (the public
+# Sets up one TeamMind server on a bare Ubuntu 24.04 VM, or on an existing server (CLOUD=host): PostgreSQL 16 with pgvector, Olyvr headless (the public
 # AppImage of OLYVR_TRACK, or a staged bundle's: ARTIFACTS, below), the memory server on PostgreSQL behind its gate, TLS, the reader token, backups (encrypted sets to
 # BACKUP_TARGETS, olyvr-teammind/docs/teammind-backup-recovery.md).
-# Run by cloud-init as root with /etc/olyvr/bootstrap.env written first (olyvr-teammind/<cloud>), or by hand:
+# Run by cloud-init as root with /etc/olyvr/bootstrap.env written first (olyvr-teammind/<cloud>), by
+# operator/teammind-host.sh, or by hand:
 #
 #   sudo /opt/olyvr/bootstrap.sh
 #
@@ -49,7 +50,9 @@ case $OLYVR_TRACK in
 esac
 : "${ARTIFACTS:?ARTIFACTS names the staged bundle (operator/teammind-stage.sh)}"
 : "${ARTIFACTS_SHA256:?ARTIFACTS needs the SHA-256 of its SHA256SUMS}"
-: "${BACKUP_BUCKET:?}" "${PUBLIC_IP:?}" "${BACKUP_AGE_RECIPIENTS:?backups are never written unencrypted}"
+: "${PUBLIC_IP:?}" "${BACKUP_AGE_RECIPIENTS:?backups are never written unencrypted}"
+# A host has no bucket of its own: its sets go to BACKUP_TARGETS, or a PC pulls them.
+if [ "$CLOUD" = host ]; then BACKUP_BUCKET=""; else : "${BACKUP_BUCKET:?}"; fi
 DOMAIN="${DOMAIN:-}"; ACME_EMAIL="${ACME_EMAIL:-}"; TLS_SECRET="${TLS_SECRET:-}"; LLM_KEY_SECRET="${LLM_KEY_SECRET:-}"
 UV_VERSION="${UV_VERSION:-0.12.18}"
 AWSCLI_VERSION="${AWSCLI_VERSION:-2.32.0}"
@@ -60,6 +63,9 @@ RCLONE_VERSION="${RCLONE_VERSION:-1.75.2}"
 RCLONE_SHA256="${RCLONE_SHA256:-349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702}"
 BACKUP_TARGETS="${BACKUP_TARGETS:-}"; BACKUP_REMOTE_SECRET="${BACKUP_REMOTE_SECRET:-}"
 BACKUP_SCHEDULE="${BACKUP_SCHEDULE:-15 3 * * *}"; PULL_SSH_PUBLIC_KEY="${PULL_SSH_PUBLIC_KEY:-}"
+HOST_FORCE="${HOST_FORCE:-0}"
+[ "$CLOUD" != host ] || [ -n "$BACKUP_TARGETS$PULL_SSH_PUBLIC_KEY" ] \
+  || { echo "CLOUD=host needs BACKUP_TARGETS or PULL_SSH_PUBLIC_KEY: backups are never optional" >&2; exit 1; }
 
 mkdir -p "$MARKS" /etc/olyvr "$TLS_DIR"
 # Root only, except that the olyvr group may pass through to tls/ (users step): the gate reads its pair there.
@@ -67,6 +73,19 @@ chmod 710 /etc/olyvr
 rm -f "$READY" "$FAILED"
 # shellcheck disable=SC2154  # rc is set inside the trap
 trap 'rc=$?; if [ $rc -ne 0 ]; then echo "== bootstrap FAILED (exit $rc) near line ${BASH_LINENO[0]}"; date -u +%FT%TZ > "$FAILED"; fi' EXIT
+
+# Root runs these scripts, so only root may change them, or the folders above them: whoever could would get root on
+# the next run. /opt/olyvr was olyvr's own before; it is root's now (the users step gives olyvr read access).
+HERE=$(dirname "$(readlink -f "$0")")
+[ ! -d "$OLYVR_HOME" ] || { chown root "$OLYVR_HOME"; chmod go-w "$OLYVR_HOME"; }
+p=$HERE
+while :; do
+  if [ "$(stat -c %u "$p")" != 0 ] || [ $((0$(stat -c %a "$p") & 022)) != 0 ]; then echo "$p must be root's, not writable by others" >&2; exit 1; fi
+  [ "$p" != / ] || break; p=$(dirname "$p")
+done
+bad=$(find "$HERE" -mindepth 1 \( ! -user root -o -perm /022 \) -print -quit)
+[ -z "$bad" ] || { echo "$bad must be root's, not writable by others" >&2; exit 1; }
+[ "$CLOUD" != host ] || TLS_MODE=$TLS_MODE GATE_PORT=$GATE_PORT HOST_FORCE=$HOST_FORCE "$HERE/teammind-preflight.sh"
 
 # ---------- helpers ----------
 
@@ -81,8 +100,9 @@ step() { echo "-- $*"; }
 # eventually consistent), so a refusal is retried for up to ten minutes.
 read_secret() {
   local name=$1 value end=$((SECONDS + 600))
+  [ "$CLOUD" != host ] || end=0   # a file: nothing to wait for
   until value=$(read_secret_once "$name"); do
-    [ $SECONDS -lt $end ] || { echo "couldn't read secret $name in ten minutes (is the VM's identity allowed to?)" >&2; return 1; }
+    [ $SECONDS -lt $end ] || { echo "couldn't read secret $name" >&2; return 1; }
     echo "secret $name not readable yet (the identity's access may still be propagating); retrying" >&2
     sleep 20
   done
@@ -108,6 +128,7 @@ read_secret_once() {
     azure)
       tok=$(curl -fsS -H Metadata:true 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net' | jq -r .access_token)
       curl -fsS -H "Authorization: Bearer $tok" "https://$AZURE_VAULT.vault.azure.net/secrets/$name?api-version=7.4" | jq -r .value ;;
+    host) [[ $name != */* && $name != .* ]] && cat "/etc/olyvr/secrets/$name" ;;   # root's, 600 (teammind-host.sh)
     *) echo "unknown CLOUD=$CLOUD" >&2; return 1 ;;
   esac
 }
@@ -154,7 +175,8 @@ fetch_artifact_once() {
       local tok; tok=$(curl -fsS -H Metadata:true 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F' | jq -r .access_token) || return 1
       curl -fsSLo "$2" -H "Authorization: Bearer $tok" -H 'x-ms-version: 2021-08-06' "$ARTIFACTS/$1" ;;
     https://*) curl -fsSLo "$2" "$ARTIFACTS/$1" ;;
-    *) echo "ARTIFACTS must be an s3://, gs:// or https:// folder" >&2; return 2 ;;
+    /*) cp "$ARTIFACTS/$1" "$2" ;;   # a folder on this host (teammind-host.sh copies it to /opt/olyvr/staged)
+    *) echo "ARTIFACTS must be an s3://, gs:// or https:// folder, or a local path" >&2; return 2 ;;
   esac
 }
 
@@ -224,10 +246,15 @@ fi
 step postgresql
 if ! is_done postgresql 1; then
   conf=/etc/postgresql/16/main/postgresql.conf
-  sed -i -E "s/^#?shared_buffers = .*/shared_buffers = 512MB/; s/^#?work_mem = .*/work_mem = 16MB/" "$conf"
-  grep -q "^listen_addresses = 'localhost'" "$conf" || sed -i -E "s/^#?listen_addresses = .*/listen_addresses = 'localhost'/" "$conf"
+  if [ "$HOST_FORCE" = 1 ]; then
+    # A cluster with someone's own databases (teammind-preflight.sh): its settings and its clients are left alone.
+    echo "HOST_FORCE: the cluster keeps its settings: $(grep -E '^(listen_addresses|shared_buffers) ' "$conf" | tr '\n' ' ')"
+  else
+    sed -i -E "s/^#?shared_buffers = .*/shared_buffers = 512MB/; s/^#?work_mem = .*/work_mem = 16MB/" "$conf"
+    grep -q "^listen_addresses = 'localhost'" "$conf" || sed -i -E "s/^#?listen_addresses = .*/listen_addresses = 'localhost'/" "$conf"
+    systemctl restart postgresql
+  fi
   systemctl enable -q postgresql
-  systemctl restart postgresql
   if [ ! -f "$PG_ENV" ]; then
     pw=$(openssl rand -hex 24)   # hex: no / or + to break DATABASE_URL
     (umask 077; echo "PG_PASSWORD=$pw" > "$PG_ENV")
@@ -254,7 +281,8 @@ fi
 # ---------- 3. the olyvr user, the session token and the sources ----------
 step users
 id -u olyvr >/dev/null 2>&1 || useradd -r -m -d /var/lib/olyvr -s /usr/sbin/nologin olyvr
-install -d -o olyvr -g olyvr -m 700 "$STATE" "$OLYVR_HOME" /var/lib/olyvr/device "$TLS_DIR"
+install -d -o olyvr -g olyvr -m 700 "$STATE" /var/lib/olyvr/device "$TLS_DIR"
+install -d -o root -g olyvr -m 750 "$OLYVR_HOME"
 chgrp olyvr /etc/olyvr
 if [ ! -f /etc/olyvr/session-token ]; then
   (umask 077; openssl rand -base64 32 | tr -d '\n' > /etc/olyvr/session-token)
@@ -297,7 +325,7 @@ if ! is_done olyvr "$OLYVR_DIGEST"; then
   mkdir -p "$APP"
   mv "$tmp/squashfs-root/resources/backend" "$tmp/squashfs-root/resources/workspace" "$APP/"
   chown -R olyvr:olyvr "$APP"
-  rm -rf "$TOOLS"; mkdir -p "$TOOLS"; tar -xzf "$tmp/tools.tar.gz" -C "$TOOLS"
+  rm -rf "$TOOLS"; mkdir -p "$TOOLS"; tar -xzf "$tmp/tools.tar.gz" -C "$TOOLS" --no-same-owner
   mv "$tmp/olyvr.AppImage.release" "$OLYVR_RELEASE"
   rm -rf "$tmp"
   mark olyvr "$OLYVR_DIGEST"
@@ -314,6 +342,8 @@ if ! is_done memory-source "$MEMORY_DIGEST"; then
   chown -R olyvr:olyvr "$MEMORY_SRC"
   mark memory-source "$MEMORY_DIGEST"
 fi
+# Root installs from these; tools unpacked by an older bootstrap kept the stager's uid.
+chown -R root:root "$TOOLS" "$BUNDLE"; chmod -R go-w "$TOOLS" "$BUNDLE"
 # olyvr.service runs the unpacked backend itself; an older bootstrap's override of it goes.
 rm -f "$DROPIN"; rmdir --ignore-fail-on-non-empty "$(dirname "$DROPIN")" 2>/dev/null || true
 RESOURCE_ROOT=$APP/workspace
@@ -473,7 +503,9 @@ fi
 # ---------- 8. housekeeping ----------
 step housekeeping
 install -m 644 "$OLYVR_HOME/bootstrap/olyvr-memory.logrotate" /etc/logrotate.d/olyvr-memory
-install -m 755 "$OLYVR_HOME/bootstrap/teammind-check.sh" /usr/local/bin/teammind-check
+# From the bundle's tools; a bundle staged before teammind-check moved there, from the scripts beside this one.
+c=$TOOLS/teammind-check.sh; [ -f "$c" ] || c=$HERE/teammind-check.sh
+if [ -f "$c" ]; then install -m 755 "$c" /usr/local/bin/teammind-check; else echo "warning: no teammind-check: stage a newer bundle"; fi
 
 # ---------- 9. backups ----------
 step backups
@@ -518,14 +550,15 @@ case $CLOUD in
        account=${BACKUP_BUCKET#https://}; account=${account%%.*}
        cloud_remote=$'type = azureblob\nenv_auth = true\naccount = '"$account"
        cloud_target="cloud:${BACKUP_BUCKET##*/}/$(hostname)" ;;
+  host) cloud_remote=""; cloud_target="" ;;
 esac
 REMOTES=""
 [ -z "$BACKUP_REMOTE_SECRET" ] || REMOTES=$(read_secret "$BACKUP_REMOTE_SECRET")
 if printf '%s\n' "$REMOTES" | grep -qE '^[[:space:]]*\[cloud\][[:space:]]*$'; then
   echo "secret $BACKUP_REMOTE_SECRET defines a remote named cloud, which is reserved for this cloud's bucket" >&2; exit 1
 fi
-(umask 077; printf '[cloud]\n%s\n\n%s\n' "$cloud_remote" "$REMOTES" > /etc/olyvr/rclone.conf)
-[ -n "$BACKUP_TARGETS" ] || { BACKUP_TARGETS=$cloud_target; echo "BACKUP_TARGETS='$BACKUP_TARGETS'" >> "$ENV_FILE"; }
+(umask 077; { [ -z "$cloud_remote" ] || printf '[cloud]\n%s\n\n' "$cloud_remote"; printf '%s\n' "$REMOTES"; } > /etc/olyvr/rclone.conf)
+[ -n "$BACKUP_TARGETS" ] || [ -z "$cloud_target" ] || { BACKUP_TARGETS=$cloud_target; echo "BACKUP_TARGETS='$BACKUP_TARGETS'" >> "$ENV_FILE"; }
 remotes=$(rclone --config /etc/olyvr/rclone.conf listremotes)
 for t in $BACKUP_TARGETS; do
   printf '%s\n' "$remotes" | grep -qxF "${t%%:*}:" \
