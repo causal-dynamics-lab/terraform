@@ -7,7 +7,8 @@
 #   TLS_MODE=… GATE_PORT=… HOST_FORCE=… /opt/olyvr/bootstrap/teammind-preflight.sh                      (bootstrap.sh)
 #
 # Exit 0 when the server can take it (with warnings, if any), 1 with every reason when it can't. On a server TeamMind
-# already runs on (/var/lib/olyvr/bootstrap exists), its own listeners, user and database pass, so a rerun works.
+# already runs on (/var/lib/olyvr/bootstrap exists), its own listeners, user and databases pass, so a rerun works.
+# bootstrap.sh makes that folder before it calls this, so it says which it was in TEAMMIND_OURS (0 or 1).
 # HOST_FORCE=1 lets a PostgreSQL 16 cluster that holds other databases through; the bootstrap then leaves the
 # cluster's settings alone. The other checks have no override.
 set -uo pipefail
@@ -20,6 +21,7 @@ no() { refused+=("$*"); }
 warn() { warned+=("$*"); }
 [ "$(id -u)" = 0 ] || { echo "teammind-preflight runs as root" >&2; exit 1; }
 ours=0; [ -d "$MARKS" ] && ours=1
+ours=${TEAMMIND_OURS:-$ours}
 
 # ---------- the system ----------
 # shellcheck disable=SC1091
@@ -96,7 +98,14 @@ if [ -n "$main16" ]; then
     no "PostgreSQL 16/main is ${main16#* }: start it (pg_ctlcluster 16 main start) so its databases can be checked"
   else
     psql_q() { runuser -u postgres -- psql -XAtq -p 5432 -c "$1"; }
-    others=$(psql_q "select datname from pg_database where datname not in ('postgres', 'template0', 'template1', 'teammind') order by 1" | paste -sd, -)
+    # On a server we set up, our own: a restore's scratch and kept databases, a backup's verify database.
+    mine=""
+    [ "$ours" = 0 ] || mine=" and datname !~ '^teammind_(before|failed|restore|verify)_[0-9]+\$'"
+    others=$(psql_q "select datname from pg_database where datname not in ('postgres', 'template0', 'template1', 'teammind')$mine order by 1" | paste -sd, -)
+    if [ "$ours" = 1 ]; then
+      kept=$(psql_q "select datname from pg_database where datname ~ '^teammind_(before|failed)_[0-9]+\$' order by 1" | paste -sd, -)
+      [ -z "$kept" ] || warn "a restore kept $kept: drop each once you no longer need it (sudo -u postgres psql -c 'DROP DATABASE <name>')"
+    fi
     if [ -n "$others" ]; then
       if [ "$HOST_FORCE" = 1 ]; then
         warn "PostgreSQL 16 holds other databases ($others); HOST_FORCE=1: the bootstrap adds teammind and leaves the cluster's settings alone"

@@ -67,6 +67,7 @@ HOST_FORCE="${HOST_FORCE:-0}"
 [ "$CLOUD" != host ] || [ -n "$BACKUP_TARGETS$PULL_SSH_PUBLIC_KEY" ] \
   || { echo "CLOUD=host needs BACKUP_TARGETS or PULL_SSH_PUBLIC_KEY: backups are never optional" >&2; exit 1; }
 
+had_marks=0; [ ! -d "$MARKS" ] || had_marks=1   # for the preflight: a first run, or a server we set up
 mkdir -p "$MARKS" /etc/olyvr "$TLS_DIR"
 # Root only, except that the olyvr group may pass through to tls/ (users step): the gate reads its pair there.
 chmod 710 /etc/olyvr
@@ -85,7 +86,8 @@ while :; do
 done
 bad=$(find "$HERE" -mindepth 1 \( ! -user root -o -perm /022 \) -print -quit)
 [ -z "$bad" ] || { echo "$bad must be root's, not writable by others" >&2; exit 1; }
-[ "$CLOUD" != host ] || TLS_MODE=$TLS_MODE GATE_PORT=$GATE_PORT HOST_FORCE=$HOST_FORCE "$HERE/teammind-preflight.sh"
+[ "$CLOUD" != host ] || TEAMMIND_OURS=$had_marks TLS_MODE=$TLS_MODE GATE_PORT=$GATE_PORT HOST_FORCE=$HOST_FORCE \
+  "$HERE/teammind-preflight.sh"
 
 # ---------- helpers ----------
 

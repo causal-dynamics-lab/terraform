@@ -220,8 +220,20 @@ else
   # ---------- 7. DNS ----------
   if [ "$TLS_MODE" = letsencrypt ]; then
     say "DNS: $DOMAIN"
-    got=$(dig +short @1.1.1.1 A "$DOMAIN" | tail -n1)
-    [ "$got" = "$PUBLIC_IP" ] || die "$DOMAIN points at ${got:-nothing}: add the record  $DOMAIN  A  $PUBLIC_IP  and rerun (Let's Encrypt checks it)"
+    # Every A record, not one: Let's Encrypt may ask any of them, and a leftover one fails the certificate.
+    got=$(dig +short @1.1.1.1 A "$DOMAIN" | grep -E '^[0-9.]+$' | sort -u | paste -sd' ' -)
+    [ "$got" = "$PUBLIC_IP" ] \
+      || die "$DOMAIN points at ${got:-nothing}: it needs exactly one A record,  $DOMAIN  A  $PUBLIC_IP  (Let's Encrypt checks it); rerun once it does"
+    # Let's Encrypt tries IPv6 first: an AAAA record must be this server's own, or the challenge goes elsewhere.
+    v6=$(dig +short @1.1.1.1 AAAA "$DOMAIN" | grep : | sort -u | paste -sd' ' -)
+    if [ -n "$v6" ]; then
+      mine=$(on_host "ip -6 -o addr show scope global" | awk '{print $4}' | cut -d/ -f1)
+      for a in $v6; do
+        printf '%s\n' "$mine" | grep -qxF "$a" \
+          || die "$DOMAIN has an AAAA record ($a) that isn't this server's: Let's Encrypt would try it first. Remove it, or point it here and open 80 on IPv6"
+      done
+      echo "$DOMAIN also has AAAA $v6, this server's: port 80 must be open on IPv6 too"
+    fi
     echo "$DOMAIN points at $PUBLIC_IP"
   fi
 fi
@@ -241,6 +253,16 @@ fi
 READY_PRIVATE_KEY_FILE=${SSH_PUBLIC_KEY_FILE:+$SSH_PRIVATE_KEY_FILE} KEEP_KNOWN_HOSTS=1 \
   "$HERE/bootstrap/wait-ready.sh" "$HOST" "$SSH_USER" "${READY_TIMEOUT:-3600}" "$KNOWN"
 kill "$tail_pid" 2>/dev/null || true
+
+# Older bundles, once the server is ready on the one bootstrap.env names: each holds an AppImage and a memory archive,
+# and a small server would fill up. A rollback restages from host/bundles/ on this machine.
+current=$(on_host "sudo sh -c '. /etc/olyvr/bootstrap.env; echo \$ARTIFACTS'")
+case $current in
+  /opt/olyvr/staged/?*)
+    old=$(on_host "sudo find /opt/olyvr/staged -mindepth 1 -maxdepth 1 ! -name '$(basename "$current")' -printf '%f '")
+    [ -z "$old" ] || { on_host "sudo find /opt/olyvr/staged -mindepth 1 -maxdepth 1 ! -name '$(basename "$current")' -exec rm -rf {} +"
+                       echo "removed older bundles from the server: $old"; } ;;
+esac
 
 # ---------- 9. finish ----------
 exec "$HERE/operator/teammind-finish.sh" "$CONF"
