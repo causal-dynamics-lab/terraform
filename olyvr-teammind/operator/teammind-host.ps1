@@ -140,9 +140,22 @@ if (-not $KnownName) {
   $port = From-SshG 'port'
   if ($port -and $port -ne '22') { $KnownName = "[$KnownName]:$port" }
 }
-# Forward slashes, and a space escaped as ssh reads it: no double quotes inside an argument, which Windows PowerShell
-# 5.1 passes on mangled.
-$KnownForSsh = ($Known -replace '\\', '/') -replace ' ', '\ '
+# ssh reads -o values its own way: Windows 10's OpenSSH 8.1 splits a path at a space whatever the quoting or escaping
+# (and Windows PowerShell 5.1 mangles double quotes inside an argument). So the path ssh gets has no space: the file's
+# 8.3 short name when its path has one. The file is made empty first, so it has a short name.
+function Get-SshPath([string]$Path) {
+  $p = $Path
+  if ($p.Contains(' ')) {
+    try { $p = (New-Object -ComObject Scripting.FileSystemObject).GetFile($Path).ShortPath } catch { $p = $Path }
+    if ($p.Contains(' ')) {
+      Die "$Path has a space in its path and Windows has no short name for it, which Windows 10's ssh can't read: clone the repository into a folder without spaces, such as C:\teammind"
+    }
+  }
+  return ($p -replace '\\', '/')
+}
+New-Item -ItemType Directory -Force -Path $KnownDir | Out-Null
+if (-not (Test-Path -LiteralPath $Known)) { [IO.File]::WriteAllText($Known, '') }
+$KnownForSsh = Get-SshPath $Known
 $SshOpts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'LogLevel=ERROR',
              '-o', "UserKnownHostsFile=$KnownForSsh", '-o', 'StrictHostKeyChecking=yes')
 $KeyFile = Expand-Home (Get-Setting 'SSH_PUBLIC_KEY_FILE')
@@ -166,8 +179,7 @@ function Copy-From([string]$Remote, [string]$Local) {
 
 # ---------- 1. the host key and sudo ----------
 Say "The server: $Target ($PublicIp)"
-New-Item -ItemType Directory -Force -Path $KnownDir | Out-Null
-if (-not (Test-Path -LiteralPath $Known) -or (Get-Item -LiteralPath $Known).Length -eq 0) {
+if ((Get-Item -LiteralPath $Known).Length -eq 0) {
   if ($Trust -ne '1') {
     Write-Host @"
 No host key for $HostName in $Known. Write it there from the server's console (the provider's web console, not ssh):
@@ -210,11 +222,19 @@ if ((On-Server "umask 077; mkdir -p $Remote/secrets $Remote/in $Remote/out $Remo
   Die "couldn't make ~/$Remote on the server"
 }
 
+# A run still going (a dropped connection, or another operator): teammind-host.sh follows it, so skip what could
+# disturb it here. The preflight could refuse while it restarts PostgreSQL, and apt-get would meet its dpkg lock.
+$Running = ((On-Server 'systemctl is-active --quiet teammind-bootstrap') -eq 0)
+
 # ---------- 2. preflight ----------
-Say "Can this server take TeamMind? (only this check is copied before it passes)"
-Copy-To (Join-Path $Here 'bootstrap\teammind-preflight.sh') "$Remote/teammind-preflight.sh"
-if ((On-Server "sudo env TLS_MODE=$TlsMode GATE_PORT=$GatePort HOST_FORCE=$HostForce bash $Remote/teammind-preflight.sh") -ne 0) {
-  Die "the server can't take TeamMind as it is (above); nothing else was changed on it"
+if ($Running) {
+  Say "A bootstrap run is in progress on ${HostName}: following it (rerun when it ends to apply changed settings)"
+} else {
+  Say "Can this server take TeamMind? (only this check is copied before it passes)"
+  Copy-To (Join-Path $Here 'bootstrap\teammind-preflight.sh') "$Remote/teammind-preflight.sh"
+  if ((On-Server "sudo env TLS_MODE=$TlsMode GATE_PORT=$GatePort HOST_FORCE=$HostForce bash $Remote/teammind-preflight.sh") -ne 0) {
+    Die "the server can't take TeamMind as it is (above); nothing else was changed on it"
+  }
 }
 
 # ---------- 3. your age keys, here ----------
@@ -249,7 +269,7 @@ if ($Breakglass -notmatch '^age1[0-9a-z]+$') { Die "BREAKGLASS_RECIPIENT isn't a
 if ($Breakglass -eq $AgeRecipient) { Die "the break-glass key must differ from yours" }
 
 # ---------- 4. what the setup scripts need on the server ----------
-if ((On-Server 'command -v jq >/dev/null && command -v dig >/dev/null && command -v curl >/dev/null') -ne 0) {
+if (-not $Running -and (On-Server 'command -v jq >/dev/null && command -v dig >/dev/null && command -v curl >/dev/null') -ne 0) {
   Say "Installing jq, curl and dig on the server (the setup scripts use them)"
   if ((On-Server 'sudo apt-get update -q && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q jq curl bind9-dnsutils') -ne 0) {
     Die "couldn't install jq, curl and dig on the server"
@@ -276,9 +296,17 @@ try {
     AGE_KEY = ''; AGE_RECIPIENT = $AgeRecipient; BREAKGLASS_RECIPIENT = $Breakglass
     LLM_KEY_FILE = ''; TLS_PEM_FILE = ''; BACKUP_REMOTES_FILE = ''; GRAFANA_ENV_FILE = ''; MEMORY_ARCHIVE = ''
   }
+  # Files written on Windows have CRLF endings (Notepad) or are UTF-16 (echo > in Windows PowerShell 5.1): a \r would end
+  # up in the model key, and rclone's [remote] lines wouldn't match. ReadAllText reads any BOM; each file goes as UTF-8
+  # without one, with Unix line endings, the model key without a trailing newline.
   foreach ($k in $FileSettings.Keys) {
+    $text = [IO.File]::ReadAllText($FileSettings[$k]) -replace "`r", ''
+    if ($k -eq 'LLM_KEY_FILE') { $text = $text.Trim() } elseif (-not $text.EndsWith("`n")) { $text += "`n" }
+    $clean = Join-Path $Work $k.ToLower()
+    [IO.File]::WriteAllText($clean, $text, (New-Object Text.UTF8Encoding($false)))
     $dest = "$Remote/secrets/" + $k.ToLower()
-    Copy-To $FileSettings[$k] $dest
+    Copy-To $clean $dest
+    Remove-Item -Force -LiteralPath $clean
     $overrides[$k] = "$RemoteHome/$dest"
   }
 
@@ -287,7 +315,9 @@ try {
     $leaf = Split-Path -Leaf $MemoryArchive
     $overrides['MEMORY_ARCHIVE'] = "$RemoteAbs/in/$leaf"
     $sha16 = (Get-FileHash -Algorithm SHA256 -LiteralPath $MemoryArchive).Hash.ToLower().Substring(0, 16)
-    $have = On-Server "grep -qxF '# memory_archive=$MemoryTag sha256=$sha16 olyvr_run=' $Remote/olyvr-teammind/host/$Name.bundle 2>/dev/null"
+    # As teammind-host.sh decides: the record names this file, and the bundle it records is still there.
+    $rec = "$Remote/olyvr-teammind/host/$Name.bundle"
+    $have = On-Server "grep -qxF '# memory_archive=$MemoryTag sha256=$sha16 olyvr_run=' $rec 2>/dev/null && a=`$(sed -n 's/^artifacts *= *.\(.*\).$/\1/p' $rec) && test -f `${a:-/nonexistent}/SHA256SUMS"
     if ($have -eq 0) { Write-Host "the server already staged $leaf" }
     else {
       Write-Host ("copying {0} ({1:N0} MB)" -f $leaf, ((Get-Item -LiteralPath $MemoryArchive).Length / 1MB))
