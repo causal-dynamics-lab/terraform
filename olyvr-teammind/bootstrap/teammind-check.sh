@@ -68,6 +68,14 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
   elif [ "$(hours_since "${check% *}")" -ge $((8 * 24)) ]; then
     reasons+=("the last restore check is $(( $(hours_since "${check% *}") / 24 )) days old")
   fi
+  # The gate's certificate, as it serves it: a renewal that keeps failing (port 80 taken back, say) shows here weeks
+  # before colleagues' connections do. letsencrypt renews 30 days before expiry, so under 14 means it has been failing.
+  enddate=$(openssl s_client -connect "127.0.0.1:$port" </dev/null 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2 || true)
+  if [ -n "$enddate" ]; then
+    days=$(( ($(date -d "$enddate" +%s) - $(date +%s)) / 86400 ))
+    echo "gate certificate: expires $enddate ($days days)"
+    [ "$days" -ge 14 ] || reasons+=("the gate's certificate expires in $days days: renewals are failing (/var/log/teammind-certbot.log; is port 80 free and open?)")
+  fi
   if [ ${#reasons[@]} -gt 0 ]; then
     echo "HEALTHY, NOT READY:"; printf '  - %s\n' "${reasons[@]}"; exit 2
   fi

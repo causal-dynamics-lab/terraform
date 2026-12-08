@@ -86,6 +86,12 @@ if [ "$TLS_MODE" = letsencrypt ]; then
     case $(listener 80) in *" certbot") sleep 5 ;; *) break ;; esac
   done
   port_free 80 "Let's Encrypt's HTTP challenge"
+  # certbot binds 80 again at every renewal (twice a day, from cron), not only now. A web server that is stopped but
+  # still enabled takes 80 back at the next reboot, and every renewal fails until the gate's certificate expires.
+  for u in apache2 nginx lighttpd caddy httpd openresty; do
+    [ "$(systemctl is-enabled "$u.service" 2>/dev/null)" = enabled ] || continue
+    no "$u is enabled: it takes port 80 at boot, and letsencrypt renews on 80 twice a day. If nothing needs it: systemctl disable --now $u. If it serves a site: TLS_MODE=provided (a certificate you have) or self_signed"
+  done
 fi
 
 # ---------- PostgreSQL ----------

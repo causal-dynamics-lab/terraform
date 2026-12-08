@@ -21,6 +21,10 @@ NAME=teammind                      # required: the server's name, in backups and
 HOST=                              # required: its address, or its alias in ~/.ssh/config
 SSH_USER=                          # a user with sudo without a password; default: the one ssh uses for HOST
 SSH_PUBLIC_KEY_FILE=               # default: the key your ssh config gives HOST
+TRUST_FIRST_CONTACT=0              # 0: the server's host key must be in host/.known-hosts/<name> first, written from
+                                   # its console (cat /etc/ssh/ssh_host_ed25519_key.pub); the script says how.
+                                   # 1: pin the key that answers first, only for a server you just made on a network
+                                   # you trust: everything after it, the secrets included, goes to that key
 PUBLIC_IP=                         # default: HOST's address. Required when HOST reaches it by a private address
                                    # (a VPN, an internal network): readers and the DNS record need the public one
 

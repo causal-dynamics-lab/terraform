@@ -78,13 +78,27 @@ on_host() { ssh "${ssh_opts[@]}" -o StrictHostKeyChecking=yes "$SSH_USER@$HOST" 
 
 say "The server: $SSH_USER@$HOST ($PUBLIC_IP)"
 mkdir -p "$(dirname "$KNOWN")"
+# Everything after this, the secrets included, goes to the key pinned here, so it comes from the server's console, not
+# from whoever answers on the network first. TRUST_FIRST_CONTACT=1 is for a server you just made on a network you trust.
 if [ ! -s "$KNOWN" ]; then
+  if [ "$TRUST_FIRST_CONTACT" != 1 ]; then
+    cat >&2 <<MSG
+no host key for $HOST in $KNOWN. Write it there from the server's console (the provider's web console, not ssh):
+
+  on the server:  cat /etc/ssh/ssh_host_ed25519_key.pub
+  here:           echo '$KNOWN_NAME <the line it printed, without the comment>' > $KNOWN
+
+then rerun. For a server you just made yourself, on a network you trust, TRUST_FIRST_CONTACT=1 in $(basename "$CONF")
+pins the key that answers first instead.
+MSG
+    exit 1
+  fi
   ssh "${ssh_opts[@]}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$HOST" true || die "can't ssh to $SSH_USER@$HOST"
-  echo "pinned its host key in $KNOWN:"
+  echo "TRUST_FIRST_CONTACT=1: pinned the key that answered in $KNOWN:"
   ssh-keygen -lf "$KNOWN" | sed 's/^/  /'
-  echo "  compare with the server's own (its console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub)"
+  echo "  compare with the server's own (its console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub); stop here if they differ"
 fi
-on_host true || die "ssh to $SSH_USER@$HOST refused the host key pinned in $KNOWN: if the server was rebuilt, delete that file and rerun"
+on_host true || die "ssh to $SSH_USER@$HOST failed, or refused the host key in $KNOWN: if the server was rebuilt, put its new key there from its console and rerun"
 on_host sudo -n true 2>/dev/null || die "$SSH_USER can't sudo without a password on $HOST (give it NOPASSWD, or use a user that has it)"
 
 # A run still going (a dropped connection, or another operator): follow it rather than change what it reads.
@@ -263,7 +277,7 @@ if [ "$running" = 0 ]; then
     sudo rm -f /var/lib/olyvr/teammind-ready /var/lib/olyvr/teammind-failed
     sudo systemd-run --quiet --collect --unit=teammind-bootstrap --description='TeamMind bootstrap' /opt/olyvr/bootstrap/bootstrap.sh"
 fi
-READY_PRIVATE_KEY_FILE=${SSH_PUBLIC_KEY_FILE:+$SSH_PRIVATE_KEY_FILE} KEEP_KNOWN_HOSTS=1 \
+READY_PRIVATE_KEY_FILE=${SSH_PUBLIC_KEY_FILE:+$SSH_PRIVATE_KEY_FILE} KEEP_KNOWN_HOSTS=1 BOOTSTRAP_UNIT=teammind-bootstrap \
   "$HERE/bootstrap/wait-ready.sh" "$HOST" "$SSH_USER" "${READY_TIMEOUT:-3600}" "$KNOWN"
 kill "$tail_pid" 2>/dev/null || true
 
