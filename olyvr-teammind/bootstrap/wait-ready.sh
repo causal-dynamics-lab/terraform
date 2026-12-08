@@ -7,8 +7,12 @@
 # A new VM's host key is pinned into the known_hosts file on first contact (it starts empty). With KEEP_KNOWN_HOSTS=1
 # the file already holds the pinned key (teammind-host.sh pins an existing server's first) and only that key is
 # accepted. <ip> may be an ssh alias.
+#
+# With BOOTSTRAP_UNIT=<unit> (teammind-host.sh runs the bootstrap as a transient unit), a unit that has ended with
+# neither marker counts as failed at once, rather than after the whole timeout.
 set -euo pipefail
-ip=$1; user=$2; timeout=$3; known=$4; key=${READY_PRIVATE_KEY_FILE:-}
+ip=$1; user=$2; timeout=$3; known=$4; key=${READY_PRIVATE_KEY_FILE:-}; unit=${BOOTSTRAP_UNIT:-}
+[[ -z $unit || $unit =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "BOOTSTRAP_UNIT $unit isn't a unit name" >&2; exit 1; }
 if [ "${KEEP_KNOWN_HOSTS:-0}" = 1 ]; then
   [ -s "$known" ] || { echo "$known holds no host key: pin it first" >&2; exit 1; }
   strict=yes
@@ -20,11 +24,19 @@ opts=(-o "StrictHostKeyChecking=$strict" -o "UserKnownHostsFile=$known" -o Conne
 [ -n "$key" ] && opts+=(-i "$key")
 end=$((SECONDS + timeout))
 while :; do
-  out=$(ssh "${opts[@]}" "$user@$ip" 'if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; fi' 2>/dev/null || true)
+  # The unit's state is read before the markers: the unit writes its marker and then ends, so a unit already gone when
+  # it was checked has left its marker by the time the markers are read. (--collect unloads a finished unit: "not
+  # active" is all that is left of it.)
+  pre="a=0;"; gone=""
+  [ -z "$unit" ] || { pre="a=0; systemctl is-active --quiet $unit || a=1;"; gone="elif [ \$a = 1 ]; then echo ENDED;"; }
+  # shellcheck disable=SC2029  # $pre and $gone are meant to expand here: the unit name, checked above
+  out=$(ssh "${opts[@]}" "$user@$ip" "$pre if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; $gone fi" 2>/dev/null || true)
   case $out in
     READY*) echo "${out#READY}"; exit 0 ;;
     FAILED*) echo "bootstrap failed on $ip; the end of /var/log/teammind-bootstrap.log:" >&2
              ssh "${opts[@]}" "$user@$ip" 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
+    ENDED*) echo "the bootstrap ($unit) ended on $ip without a ready or failed marker; the end of /var/log/teammind-bootstrap.log:" >&2
+            ssh "${opts[@]}" "$user@$ip" 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
   esac
   if [ $SECONDS -ge $end ]; then
     echo "no ready marker on $ip after ${timeout}s; the end of /var/log/teammind-bootstrap.log:" >&2

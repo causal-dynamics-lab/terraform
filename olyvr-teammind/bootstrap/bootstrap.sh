@@ -35,6 +35,12 @@ API=http://127.0.0.1:$BACKEND_PORT
 
 exec > >(tee -a "$LOG") 2>&1
 echo "== teammind bootstrap $(date -u +%FT%TZ)"
+# The markers go first and the trap is set before anything can fail, the settings checks below included: a run that
+# stops early leaves the failed marker, never the previous run's ready one (wait-ready.sh reads them).
+mkdir -p "$(dirname "$READY")"
+rm -f "$READY" "$FAILED"
+# shellcheck disable=SC2154  # rc is set inside the trap
+trap 'rc=$?; if [ $rc -ne 0 ]; then echo "== bootstrap FAILED (exit $rc) near line ${BASH_LINENO[0]}"; date -u +%FT%TZ > "$FAILED"; fi' EXIT
 
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -76,9 +82,6 @@ had_marks=0; [ ! -d "$MARKS" ] || had_marks=1   # for the preflight: a first run
 mkdir -p "$MARKS" /etc/olyvr "$TLS_DIR"
 # Root only, except that the olyvr group may pass through to tls/ (users step): the gate reads its pair there.
 chmod 710 /etc/olyvr
-rm -f "$READY" "$FAILED"
-# shellcheck disable=SC2154  # rc is set inside the trap
-trap 'rc=$?; if [ $rc -ne 0 ]; then echo "== bootstrap FAILED (exit $rc) near line ${BASH_LINENO[0]}"; date -u +%FT%TZ > "$FAILED"; fi' EXIT
 
 # Root runs these scripts, so only root may change them, or the folders above them: whoever could would get root on
 # the next run. /opt/olyvr was olyvr's own (700) before; it is root's now, and the olyvr group may read it, so

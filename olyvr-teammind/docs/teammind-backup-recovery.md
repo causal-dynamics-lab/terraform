@@ -296,10 +296,10 @@ ready marker until a set has been streamed in and restored, since the VM can't r
 | | Checks | Used by |
 | --- | --- | --- |
 | **Health** (`--health`) | the backend answers, the memory server runs on PostgreSQL with its model (when the server was given one: `LLM_BASE_URL`), the gate serves TLS and refuses a request without a token | the restore's rollback decision; the bootstrap before its first backup |
-| **Readiness** (the default) | health, plus: a model (on a server deployed without one, the one set up in Olyvr's Settings afterwards), no `/var/lib/olyvr/rotation-required`, and a fully successful backup within 1.1 × the schedule interval (26 h for nightly) | the bootstrap's ready marker (and so Terraform's readiness check); the operator's `status_command`; monitoring |
+| **Readiness** (the default) | health, plus: a model (on a server deployed without one, the one set up in Olyvr's Settings afterwards), no `/var/lib/olyvr/rotation-required`, a fully successful backup within 1.1 × the schedule interval (26 h for nightly), and a gate certificate with 14 days or more left | the bootstrap's ready marker (and so Terraform's readiness check); the operator's `status_command`; monitoring |
 
 Exit 0 ready, 2 healthy but not ready (with the reason: "no model yet", "rotation outstanding", "no backup yet", "last backup
-31 h ago"), 1 unhealthy. A fresh VM isn't left waiting a night for its first backup: the bootstrap's last step
+31 h ago", "the gate's certificate expires in 9 days"), 1 unhealthy. A fresh VM isn't left waiting a night for its first backup: the bootstrap's last step
 runs `teammind-backup` once, after health passes and before the ready marker, which also proves every target
 and credential at apply time. A bad target therefore fails the apply with the backup log's tail, as a bad
 digest does today.

@@ -93,10 +93,14 @@ operator/teammind-host.sh host/<name>.conf
 (default: the one ssh uses). Readers and the A record need the public address: when `HOST` reaches the server by a
 private one (a VPN), set `PUBLIC_IP`. The script:
 
-1. pins the server's host key in `host/.known-hosts/<name>` (delete it after rebuilding the server) and checks sudo;
+1. checks the server's host key against `host/.known-hosts/<name>` and checks sudo. Write that file before the first
+   run from the server's console, not the network: `cat /etc/ssh/ssh_host_ed25519_key.pub` there, then
+   `echo '<address> <key>' > host/.known-hosts/<name>` here (the script prints the exact line it expects). Without
+   the file it stops, unless `TRUST_FIRST_CONTACT=1`, which pins the key that answers first: only for a server you
+   just made on a network you trust. After rebuilding the server, put its new key there the same way;
 2. runs `bootstrap/teammind-preflight.sh` on the server, before anything of ours is there. It refuses anything but
    Ubuntu 24.04 on x86_64 in a full VM (not an OpenVZ or LXC container), under 4 GB of memory or 20 GB free, the
-   gate port, 9420 or (letsencrypt) 80 in use, PostgreSQL other than an empty 16/main on 5432, and an `olyvr` user it
+   gate port, 9420 or (letsencrypt) 80 in use, with letsencrypt a web server (apache2, nginx, caddy…) enabled to take 80 back at boot, since renewals need it twice a day, PostgreSQL other than an empty 16/main on 5432, and an `olyvr` user it
    didn't make; it warns under 8 GB without swap, and when `ufw` blocks a port TeamMind needs. It never changes a
    firewall: open 22 to you, the gate port to readers and, with letsencrypt, 80 to everyone, in the provider's
    firewall and in `ufw` if it is on. `HOST_FORCE=1` lets a PostgreSQL 16 holding other databases through; the

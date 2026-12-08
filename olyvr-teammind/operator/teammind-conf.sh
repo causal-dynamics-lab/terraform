@@ -127,7 +127,17 @@ if [ "$CLOUD" = host ]; then
      || { [ "$o1" = 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ]; } || { [ "$o1" = 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ]; }; then
     die "$HOST is at $PUBLIC_IP, a private address (a VPN or an internal network?): set PUBLIC_IP to the server's public one"
   fi
-  KNOWN=$HERE/host/.known-hosts/$NAME   # the host key, pinned on first contact (teammind-host.sh)
+  # The server's ssh host key, written from its console before the first run (teammind-host.sh refuses to pin it from
+  # the network unless TRUST_FIRST_CONTACT=1). KNOWN_NAME is how ssh looks the server up in that file.
+  KNOWN=$HERE/host/.known-hosts/$NAME
+  KNOWN_NAME=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostkeyalias" {print $2; exit}')
+  if [ -z "$KNOWN_NAME" ]; then
+    KNOWN_NAME=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostname" {print $2; exit}')
+    kh_port=$(printf '%s\n' "$ssh_g" | awk '$1 == "port" {print $2; exit}')
+    [ "${kh_port:-22}" = 22 ] || KNOWN_NAME="[$KNOWN_NAME]:$kh_port"
+  fi
+  TRUST_FIRST_CONTACT=${TRUST_FIRST_CONTACT:-0}
+  [[ $TRUST_FIRST_CONTACT =~ ^[01]$ ]] || die "TRUST_FIRST_CONTACT is 0 or 1"
   HOST_FORCE=${HOST_FORCE:-0}
   [[ $HOST_FORCE =~ ^[01]$ ]] || die "HOST_FORCE is 0 or 1"
 fi
