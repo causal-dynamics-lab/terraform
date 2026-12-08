@@ -68,7 +68,7 @@ Sizes match the dogfood VM (2 vCPU, 8 GB), which is known to hold Olyvr, the mem
 | `admin_cidrs`, `reader_cidrs` | who may reach 22 and the gate; neither has a default, and `0.0.0.0/0` in `reader_cidrs` is refused at plan time unless `allow_public_readers = true` |
 | `ssh_user`, `ssh_public_key` | the admin login the VM gets: user name (default `ubuntu`) and the public key put in its `authorized_keys` on all three clouds (no OS Login, no AWS key-pair name: one mechanism, so the readiness check can rely on it) |
 | `ready_check`, `ready_timeout`, `ready_private_key_file` | the readiness check (below): on by default, 30 minutes, and the path of the private key matching `ssh_public_key` **on the machine running Terraform**; empty means ssh-agent must hold it. Terraform reads the path only, never the key |
-| `llm_base_url`, `llm_model`, `llm_key_secret` | the model the memory API reasons with, written as `OLYVR_MODEL_BASE`, `OLYVR_MODEL`, and `OLYVR_MODEL_KEY` read from the named secret (see "Open question 3") |
+| `llm_base_url`, `llm_model`, `llm_key_secret` | the model the memory API reasons with, written as `OLYVR_MODEL_BASE`, `OLYVR_MODEL`, and `OLYVR_MODEL_KEY` read from the named secret (see "Open question 3"). All optional: with no `llm_base_url` none is written, and the model is set up in Olyvr's Settings after the deploy |
 | `source_token_secret` | the name of the secret holding the read-only token for the memory API's source |
 | `backup_bucket` | an **existing** bucket the nightly dumps are copied to; the root module doesn't create it (see "Backups") |
 | `machine_type`, `disk_gb`, `region`/`zone`, cloud project/account ids | per cloud |

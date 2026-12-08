@@ -53,6 +53,7 @@ for v in NAME LLM_BASE_URL LLM_MODEL DOMAIN ACME_EMAIL; do
   [[ ${!v:-} =~ $safe ]] || die "$v: letters, digits and . _ : / @ + = - only"
 done
 for v in LLM_KEY_SECRET TLS_SECRET BACKUP_REMOTE_SECRET GRAFANA_SECRET; do
+  [ "$v" != LLM_KEY_SECRET ] || [ -n "$LLM_KEY_SECRET" ] || continue   # empty: no model, or an endpoint without a key
   [[ ${!v} =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || die "$v: a file name in /etc/olyvr/secrets (letters, digits, . _ -)"
 done
 for t in $BACKUP_TARGETS; do
@@ -102,14 +103,24 @@ else
   # ---------- 3. keys and the model ----------
   say "Backup encryption keys"
   age_keys
-  say "The model ($LLM_MODEL) and its key ($LLM_KEY_SECRET)"
   host_has() { on_host "sudo test -s /etc/olyvr/secrets/$1"; }
-  write_key=1
-  if [ -n "$LLM_KEY_FILE" ]; then key=$(cat "$LLM_KEY_FILE")
-  elif host_has "$LLM_KEY_SECRET"; then key=$(on_host sudo cat "/etc/olyvr/secrets/$LLM_KEY_SECRET"); write_key=0
-  else read -rsp "The model endpoint's API key (not echoed; stored on the server as $LLM_KEY_SECRET): " key; echo; fi
-  [ -n "$key" ] || die "no model key"
-  check_model "$key"
+  write_key=0; key=""
+  if [ -n "$LLM_KEY_FILE" ] && [ -z "$LLM_BASE_URL" ]; then echo "warning: LLM_KEY_FILE ignored: no LLM_BASE_URL" >&2
+  elif [ -n "$LLM_KEY_FILE" ] && [ -z "$LLM_KEY_SECRET" ]; then echo "warning: LLM_KEY_FILE ignored: no LLM_KEY_SECRET" >&2; fi
+  if [ -z "$LLM_BASE_URL" ]; then
+    say "No model at deploy (LLM_BASE_URL is empty): set one up in Olyvr's Settings afterwards"
+  elif [ -z "$LLM_KEY_SECRET" ]; then
+    say "The model ($LLM_MODEL), at an endpoint without a key"
+    check_model ""
+  else
+    say "The model ($LLM_MODEL) and its key ($LLM_KEY_SECRET)"
+    write_key=1
+    if [ -n "$LLM_KEY_FILE" ]; then key=$(cat "$LLM_KEY_FILE")
+    elif host_has "$LLM_KEY_SECRET"; then key=$(on_host sudo cat "/etc/olyvr/secrets/$LLM_KEY_SECRET"); write_key=0
+    else read -rsp "The model endpoint's API key (not echoed; stored on the server as $LLM_KEY_SECRET): " key; echo; fi
+    [ -n "$key" ] || die "no model key"
+    check_model "$key"
+  fi
 
   # ---------- 4. the bundle ----------
   say "The bundle"
@@ -188,7 +199,8 @@ else
       cat > /etc/olyvr/secrets/$1.new; mv /etc/olyvr/secrets/$1.new /etc/olyvr/secrets/$1'"
     echo "wrote $1"
   }
-  if [ "$write_key" = 1 ]; then printf '%s' "$key" | put_secret "$LLM_KEY_SECRET"; else echo "$LLM_KEY_SECRET: kept"; fi
+  if [ "$write_key" = 1 ]; then printf '%s' "$key" | put_secret "$LLM_KEY_SECRET"
+  elif [ -n "$LLM_KEY_SECRET" ]; then echo "$LLM_KEY_SECRET: kept"; fi
   unset key
   tls_secret=""; remote_secret=""; grafana_secret=""
   if [ "$TLS_MODE" = provided ]; then

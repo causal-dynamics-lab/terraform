@@ -47,8 +47,9 @@ variable "memory_release" {
 }
 
 variable "llm_base_url" {
-  description = "OpenAI-compatible model endpoint the memory API reasons with (OLYVR_MODEL_BASE)."
+  description = "OpenAI-compatible model endpoint the memory API reasons with (OLYVR_MODEL_BASE). Empty: the server comes up without a model, and someone signs in to a subscription (or saves an API key) in Olyvr's Settings afterwards."
   type        = string
+  default     = ""
   validation {
     condition     = can(regex("^[A-Za-z0-9._:/@+=-]*$", var.llm_base_url))
     error_message = "llm_base_url is written into a file a root shell sources: letters, digits and . _ : / @ + = - only."
@@ -56,16 +57,21 @@ variable "llm_base_url" {
 }
 
 variable "llm_model" {
-  description = "The model id at that endpoint (OLYVR_MODEL). The endpoint must list it, or the memory API starts without a model and the bootstrap fails."
+  description = "The model id at llm_base_url (OLYVR_MODEL); needed with it. The endpoint must list it, or the memory API starts without a model and the bootstrap fails."
   type        = string
+  default     = ""
   validation {
     condition     = can(regex("^[A-Za-z0-9._:/@+=-]*$", var.llm_model))
     error_message = "llm_model is written into a file a root shell sources: letters, digits and . _ : / @ + = - only."
   }
+  validation {
+    condition     = var.llm_base_url == "" || var.llm_model != ""
+    error_message = "llm_base_url needs llm_model: the model id the endpoint lists."
+  }
 }
 
 variable "llm_key_secret" {
-  description = "Name of the secret holding the endpoint's API key (OLYVR_MODEL_KEY); empty for an endpoint without one."
+  description = "Name of the secret holding the endpoint's API key (OLYVR_MODEL_KEY); empty for an endpoint without one, or with no llm_base_url."
   type        = string
   default     = ""
   validation {

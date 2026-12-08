@@ -68,7 +68,8 @@ login`, `aws sso login` with `AWS_PROFILE`, or `az login`; and `gh auth login`, 
 Google Cloud APIs, makes the state and bundle buckets, writes `<name>.backend.tfvars` for the server and the backups
 root, applies the backups root, makes your age key and the break-glass key (move that one offline), stages the bundle
 from `MEMORY_RUN` (or from `MEMORY_ARCHIVE`, an archive file sent to someone without access to xfabric-sec/olyvr), stores the
-model key (it asks for it when the secret is missing) and checks the endpoint lists the model, writes
+model key (it asks for it when the secret is missing; not with an empty `LLM_BASE_URL` or `LLM_KEY_SECRET`) and checks
+the endpoint lists the model, writes
 `<name>.tfvars`, and runs `terraform init`. With `letsencrypt` and DNS elsewhere, it creates the server's address
 first and prints the A record to add before the apply. Rerun it after changing the settings file; it skips what
 exists and restages only when the runs change.
@@ -105,7 +106,8 @@ private one (a VPN), set `PUBLIC_IP`. The script:
 5. copies `bootstrap/` to `/opt/olyvr/bootstrap/` and the bundle to `/opt/olyvr/staged/`, unpacked by root so the
    files are root's whatever their uid here;
 6. writes the secrets to `/etc/olyvr/secrets/<name>` (root, 600: `LLM_KEY_FILE`, `TLS_PEM_FILE`,
-   `BACKUP_REMOTES_FILE`, `GRAFANA_ENV_FILE`; with no `LLM_KEY_FILE` the key on the server is kept, or it asks) and
+   `BACKUP_REMOTES_FILE`, `GRAFANA_ENV_FILE`; with no `LLM_KEY_FILE` the key on the server is kept, or it asks; no
+   key at all with an empty `LLM_BASE_URL` or `LLM_KEY_SECRET`) and
    `/etc/olyvr/bootstrap.env`;
 7. with letsencrypt, checks `DOMAIN` resolves to the server, or prints the record to add;
 8. runs `bootstrap.sh` as the transient unit `teammind-bootstrap` (a dropped ssh doesn't stop it; a run still going
@@ -158,16 +160,21 @@ run one server's apply at a time.
    90-day retention and `prevent_destroy`, in its own root so the server's `destroy` never touches it.
 2. **Secrets, in the cloud's secret store** (Secret Manager, Secrets Manager, Key Vault in RBAC mode).
    Terraform takes only their names; the VM's identity reads them. Put the values there first:
-   - `llm_key_secret`: the API key of the model endpoint (leave the variable empty for an endpoint without one).
+   - `llm_key_secret`: the API key of the model endpoint (leave the variable empty for an endpoint without one, or
+     when there is no `llm_base_url`).
    - `tls_secret` (only for `tls_mode = provided`): the PEM private key followed by the certificate chain.
 3. **Backup keys** (see "Backups" below): `age-keygen -o age.key` on your machine, twice (yours, and a break-glass
    copy kept offline); their public halves (`age-keygen -y age.key`) go in `backup_age_recipients`. Keep the private
    keys in the password manager: without one, no backup can be read.
 4. **The bundle to run.** `artifacts`, `artifacts_sha256` and `memory_release`, as `operator/teammind-stage.sh`
    prints them ("The bundle", below). The host pins that memory release and is never offered an update.
-5. **A model.** `llm_base_url` and `llm_model`: an OpenAI-compatible endpoint that lists that model. The
-   bootstrap fails if the memory API comes up without a model, because a server that answers by keywords
-   only would otherwise look healthy.
+5. **A model, or none yet.** `llm_base_url` and `llm_model`: an OpenAI-compatible endpoint that lists that
+   model. The bootstrap then fails if the memory API comes up without it, because a server that answers by
+   keywords only would otherwise look healthy. Both are optional: with no `llm_base_url` the server comes up
+   with no model and no key in `olyvr.env` (the memory API answers by keywords, and `teammind-check --health` doesn't
+   count the model; readiness, plain `teammind-check`, reports "no model yet" until one is set up). Afterwards someone signs in to a subscription (or saves an API key) in the server's Olyvr
+   Settings, and `sudo systemctl restart olyvr` gives the memory API that model. This is the way to run on a
+   subscription: an `OLYVR_MODEL_KEY` left in the env would only be one more key to rotate.
 6. **DNS.** `tls_mode = letsencrypt` needs `domain` and `acme_email`. With `dns_zone` (a zone this cloud
    account manages) the apply creates the A record before the VM, and the VM waits for it before asking for a
    certificate. For a zone managed elsewhere, leave `dns_zone` empty: apply with `self_signed`, add the record
@@ -275,7 +282,7 @@ Machine sizes that match the dogfood server: `e2-standard-2`, `t3.large`, `Stand
   longer can't save its state: it writes `errored.tfstate` and leaves the GCS lock. `terraform force-unlock <id>`
   (the lock object's generation), then `terraform state push errored.tfstate`.
 - **The model id must be listed today.** A model the endpoint drops fails the bootstrap's model check; check
-  `<llm_base_url>/models` before an apply.
+  `<llm_base_url>/models` before an apply (or deploy with no `llm_base_url` and set the model up in Olyvr).
 
 ## Changing a running server
 
@@ -289,7 +296,7 @@ and redoes itself when they change:
 | `ARTIFACTS`, `ARTIFACTS_SHA256` | stops Olyvr, unpacks the bundle's AppImage and tools, replaces the memory API's source and venv, starts it |
 | `OLYVR_TRACK`, or a newer release on that track | stops Olyvr, unpacks the track's newest AppImage (and the bundle's tools), starts it. A rerun with nothing else changed is how a server updates Olyvr |
 | `MEMORY_RELEASE` (with a bundle holding it) | stops the memory API, removes its venv and installs again |
-| `LLM_*`, or the key's secret value | rewrites `olyvr.env` and restarts Olyvr (the memory process gets its model when it starts) |
+| `LLM_*`, or the key's secret value | rewrites `olyvr.env` and restarts Olyvr (the memory process gets its model when it starts). An empty `LLM_BASE_URL` takes `OLYVR_MODEL_*` out of it |
 | `TLS_MODE`, `DOMAIN`, `ACME_EMAIL`, or the provided pair's secret | gets the certificate again and re-saves it through the local API, which restarts the gate |
 | `GRAFANA_SECRET`, or the secret's value | rewrites `/etc/olyvr/grafana.env` and Alloy's config, restarts Alloy |
 | the PostgreSQL password, the tokens | never: made once. Rotate the reader token through the local API (next row) |

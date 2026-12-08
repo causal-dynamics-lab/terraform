@@ -38,7 +38,12 @@ echo "== teammind bootstrap $(date -u +%FT%TZ)"
 
 # shellcheck disable=SC1090
 . "$ENV_FILE"
-: "${CLOUD:?}" "${MEMORY_RELEASE:?}" "${LLM_BASE_URL:?}" "${LLM_MODEL:?}" "${TLS_MODE:?}" "${GATE_PORT:?}"
+: "${CLOUD:?}" "${MEMORY_RELEASE:?}" "${TLS_MODE:?}" "${GATE_PORT:?}"
+# The model is optional: with no LLM_BASE_URL the server comes up without one (the memory API answers by keywords) and
+# someone signs in to a subscription, or saves an API key, in Olyvr's Settings afterwards. With one, LLM_MODEL is
+# needed too, and the bootstrap fails unless the memory API comes up with that model.
+LLM_BASE_URL="${LLM_BASE_URL:-}"; LLM_MODEL="${LLM_MODEL:-}"
+[ -z "$LLM_BASE_URL" ] || [ -n "$LLM_MODEL" ] || { echo "LLM_BASE_URL needs LLM_MODEL: the model id the endpoint lists" >&2; exit 1; }
 # Where Olyvr and the memory API come from: a staged bundle (ARTIFACTS, a folder made by operator/teammind-stage.sh,
 # pinned by the SHA-256 of its SHA256SUMS). OLYVR_TRACK (beta, stable) takes Olyvr from that track's public AppImage
 # instead, the newest at each run; memory API releases are for licensed Olyvrs only, so that stays in the bundle.
@@ -357,7 +362,16 @@ RESOURCE_ROOT=$APP/workspace
 # ---------- 4. Olyvr headless: env file, storage, service ----------
 step olyvr-env
 LLM_KEY=""
-[ -n "$LLM_KEY_SECRET" ] && LLM_KEY=$(read_secret "$LLM_KEY_SECRET")
+[ -n "$LLM_BASE_URL" ] && [ -n "$LLM_KEY_SECRET" ] && LLM_KEY=$(read_secret "$LLM_KEY_SECRET")
+# OLYVR_MODEL_* only when a model endpoint is given: an empty OLYVR_MODEL_BASE still counts as set in Olyvr (it keeps
+# the local model server from taking over), and a key left here would answer for nothing.
+MODEL_ENV=""
+if [ -n "$LLM_BASE_URL" ]; then
+  MODEL_ENV="OLYVR_MODEL_BASE=$LLM_BASE_URL
+OLYVR_MODEL=$LLM_MODEL"
+  [ -z "$LLM_KEY" ] || MODEL_ENV="$MODEL_ENV
+OLYVR_MODEL_KEY=$LLM_KEY"
+fi
 ENV_DIGEST=$(digest "$LLM_BASE_URL" "$LLM_MODEL" "$(digest "$LLM_KEY")" "$MEMORY_RELEASE" "$OLYVR_DIGEST" "$RESOURCE_ROOT" "$STATE" vault=file)
 if ! is_done olyvr-env "$ENV_DIGEST"; then
   (umask 077; cat > "$OLYVR_ENV" <<ENVF
@@ -373,16 +387,13 @@ OLYVR_MEMORY_SOURCE_DIR=$MEMORY_SRC
 OLYVR_MEMORY_RELEASE=$MEMORY_RELEASE
 OLYVR_UV=/usr/local/bin/uv
 OLYVR_VAULT=file
-OLYVR_MODEL_BASE=$LLM_BASE_URL
-OLYVR_MODEL_KEY=$LLM_KEY
-OLYVR_MODEL=$LLM_MODEL
 HOME=/var/lib/olyvr
 ENVF
-  )
+  [ -z "$MODEL_ENV" ] || printf '%s\n' "$MODEL_ENV" >> "$OLYVR_ENV")
   mark olyvr-env "$ENV_DIGEST"
   RESTART_OLYVR=1
 fi
-unset LLM_KEY
+unset LLM_KEY MODEL_ENV
 
 # server.env: the memory API's storage. Owned by olyvr, mode 600, or Olyvr refuses it and stays on local storage.
 install -d -o olyvr -g olyvr -m 700 "$STATE/memory"
@@ -489,8 +500,12 @@ wait_for 600 "the memory API on PostgreSQL" on_postgres \
   || { ms_get | jq '{running, storage, storage_backend, storage_error, start_error}'; exit 1; }
 s=$(ms_get)
 if [ "$(echo "$s" | jq -r .llm)" != true ]; then
-  echo "the memory API started without a model: $LLM_BASE_URL doesn't answer or doesn't list $LLM_MODEL (journalctl -u olyvr)" >&2
-  exit 1
+  if [ -n "$LLM_BASE_URL" ]; then
+    echo "the memory API started without a model: $LLM_BASE_URL doesn't answer or doesn't list $LLM_MODEL (journalctl -u olyvr)" >&2
+    exit 1
+  fi
+  echo "no model yet (LLM_BASE_URL is empty): the memory API answers by keywords until one is set up. Sign in to a" \
+    "subscription (or save an API key) in Olyvr's Settings, then: sudo systemctl restart olyvr"
 fi
 if [ "$(echo "$s" | jq -r .gate.running)" != true ]; then
   echo "the gate isn't listening on $GATE_PORT: $(echo "$s" | jq -c .gate)" >&2; exit 1

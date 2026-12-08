@@ -237,7 +237,9 @@ if [ -z "${ARTIFACTS:-}" ]; then
 fi
 
 # ---------- the model key ----------
-say "The model key ($LLM_KEY_SECRET) and the model ($LLM_MODEL)"
+if [ -z "$LLM_BASE_URL" ]; then say "No model at deploy (LLM_BASE_URL is empty): set one up in Olyvr's Settings afterwards"
+elif [ -z "$LLM_KEY_SECRET" ]; then say "The model ($LLM_MODEL), at an endpoint without a key"
+else say "The model key ($LLM_KEY_SECRET) and the model ($LLM_MODEL)"; fi
 if [ "$CLOUD" = azure ]; then
   if az keyvault show -n "$KEY_VAULT" -g "$KEY_VAULT_RESOURCE_GROUP" >/dev/null 2>&1; then echo "Key Vault $KEY_VAULT exists"
   else
@@ -258,7 +260,9 @@ read_key() {
     azure) az keyvault secret show --vault-name "$KEY_VAULT" -n "$LLM_KEY_SECRET" --query value -o tsv 2>/dev/null ;;
   esac
 }
-if ! key=$(read_key) || [ -z "$key" ]; then
+key=""
+if [ -z "$LLM_KEY_SECRET" ]; then :
+elif ! key=$(read_key) || [ -z "$key" ]; then
   read -rsp "The model endpoint's API key (not echoed; stored as $LLM_KEY_SECRET): " key; echo
   [ -n "$key" ] || die "no key given"
   case $CLOUD in
@@ -269,7 +273,7 @@ if ! key=$(read_key) || [ -z "$key" ]; then
   esac
   echo "stored $LLM_KEY_SECRET"
 fi
-check_model "$key"   # teammind-conf.sh
+[ -z "$LLM_BASE_URL" ] || check_model "$key"   # teammind-conf.sh
 unset key
 
 # ---------- the variables ----------
