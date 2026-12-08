@@ -31,10 +31,12 @@ else
 fi
 end=$((SECONDS + timeout))
 while :; do
-  # Markers first: the unit ends right after writing one. --collect unloads a finished unit, so "not active" is all
-  # that is left of it.
-  gone=""; [ -z "$unit" ] || gone="elif ! systemctl is-active --quiet $unit; then echo ENDED;"
-  out=$(run "if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; $gone fi" 2>/dev/null || true)
+  # The unit's state is read before the markers: the unit writes its marker and then ends, so a unit already gone when
+  # it was checked has left its marker by the time the markers are read. (--collect unloads a finished unit: "not
+  # active" is all that is left of it.)
+  pre="a=0;"; gone=""
+  [ -z "$unit" ] || { pre="a=0; systemctl is-active --quiet $unit || a=1;"; gone="elif [ \$a = 1 ]; then echo ENDED;"; }
+  out=$(run "$pre if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; $gone fi" 2>/dev/null || true)
   case $out in
     READY*) echo "${out#READY}"; exit 0 ;;
     FAILED*) echo "bootstrap failed on $ip; the end of /var/log/teammind-bootstrap.log:" >&2
