@@ -388,9 +388,8 @@ OLYVR_MEMORY_RELEASE=$MEMORY_RELEASE
 OLYVR_UV=/usr/local/bin/uv
 OLYVR_VAULT=file
 HOME=/var/lib/olyvr
-$MODEL_ENV
 ENVF
-  )
+  [ -z "$MODEL_ENV" ] || printf '%s\n' "$MODEL_ENV" >> "$OLYVR_ENV")
   mark olyvr-env "$ENV_DIGEST"
   RESTART_OLYVR=1
 fi

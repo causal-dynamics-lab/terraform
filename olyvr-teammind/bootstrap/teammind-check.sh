@@ -4,7 +4,8 @@
 #   teammind-check --health   the application: the backend, the memory API on PostgreSQL with its model (when the
 #                             server was given one: LLM_BASE_URL), the gate
 #                             serving and refusing a request without a token. What a restore's rollback decides on.
-#   teammind-check            readiness: health, plus no secret rotation outstanding, a fully successful backup within
+#   teammind-check            readiness: health, plus a model (also on a server given none: one set up in Olyvr's
+#                             Settings afterwards), no secret rotation outstanding, a fully successful backup within
 #                             BACKUP_MAX_AGE_HOURS, and a passing restore check within 8 days.
 #
 # Exit 0 healthy/ready, 1 unhealthy, 2 healthy but not ready (with the reasons).
@@ -28,14 +29,19 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
   llm_needed=true; [ -n "$model_given" ] || llm_needed=false
   [ "$(echo "$s" | jq -r --argjson need "$llm_needed" '[.running, .storage_backend, (.llm or ($need | not)), .gate.running] | @tsv')" = "true	postgres	true	true" ] \
     || { echo "UNHEALTHY: $(echo "$s" | jq -c '{running, storage_backend, llm, gate: .gate.running, storage_error, start_error}')"; exit 1; }
+  # Without one, health passes on keywords; readiness still wants a model, so a subscription signed out or expired
+  # later shows (teammind_ready 0) instead of the server quietly answering by keywords.
+  no_model=""
   [ "$llm_needed" = true ] || [ "$(echo "$s" | jq -r .llm)" = true ] \
-    || echo "note: no model yet. Sign in to a subscription (or save an API key) in Olyvr's Settings, then: sudo systemctl restart olyvr"
+    || no_model="no model yet: sign in to a subscription (or save an API key) in Olyvr's Settings, then: sudo systemctl restart olyvr"
+  [ -z "$no_model" ] || [ "$health_only" = 0 ] || echo "note: $no_model"
   port=$(echo "$s" | jq -r '.shared_port // .gate.port // empty')
   code=$(curl -ksS -m 10 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$port/collections" || true)
   [ "$code" = 401 ] || { echo "UNHEALTHY: the gate on $port answered $code without a token, not 401"; exit 1; }
   if [ "$health_only" = 1 ]; then echo HEALTHY; exit 0; fi
 
   reasons=()
+  [ -z "$no_model" ] || reasons+=("$no_model")
   max_hours=$(sudo bash -c '. /etc/olyvr/bootstrap.env; echo "${BACKUP_MAX_AGE_HOURS:-26}"')
   if sudo test -f /var/lib/olyvr/rotation-required; then
     reasons+=("secrets to rotate after a --sanitize restore (sudo cat /var/lib/olyvr/rotation-required; then sudo teammind-restore --rotation-done)")

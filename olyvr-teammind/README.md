@@ -171,8 +171,8 @@ run one server's apply at a time.
 5. **A model, or none yet.** `llm_base_url` and `llm_model`: an OpenAI-compatible endpoint that lists that
    model. The bootstrap then fails if the memory API comes up without it, because a server that answers by
    keywords only would otherwise look healthy. Both are optional: with no `llm_base_url` the server comes up
-   with no model and no key in `olyvr.env` (the memory API answers by keywords, and `teammind-check` doesn't
-   count the model). Afterwards someone signs in to a subscription (or saves an API key) in the server's Olyvr
+   with no model and no key in `olyvr.env` (the memory API answers by keywords, and `teammind-check --health` doesn't
+   count the model; readiness, plain `teammind-check`, reports "no model yet" until one is set up). Afterwards someone signs in to a subscription (or saves an API key) in the server's Olyvr
    Settings, and `sudo systemctl restart olyvr` gives the memory API that model. This is the way to run on a
    subscription: an `OLYVR_MODEL_KEY` left in the env would only be one more key to rotate.
 6. **DNS.** `tls_mode = letsencrypt` needs `domain` and `acme_email`. With `dns_zone` (a zone this cloud

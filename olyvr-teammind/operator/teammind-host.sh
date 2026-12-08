@@ -105,6 +105,8 @@ else
   age_keys
   host_has() { on_host "sudo test -s /etc/olyvr/secrets/$1"; }
   write_key=0; key=""
+  if [ -n "$LLM_KEY_FILE" ] && [ -z "$LLM_BASE_URL" ]; then echo "warning: LLM_KEY_FILE ignored: no LLM_BASE_URL" >&2
+  elif [ -n "$LLM_KEY_FILE" ] && [ -z "$LLM_KEY_SECRET" ]; then echo "warning: LLM_KEY_FILE ignored: no LLM_KEY_SECRET" >&2; fi
   if [ -z "$LLM_BASE_URL" ]; then
     say "No model at deploy (LLM_BASE_URL is empty): set one up in Olyvr's Settings afterwards"
   elif [ -z "$LLM_KEY_SECRET" ]; then
