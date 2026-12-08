@@ -1,0 +1,4 @@
+# The scripts run on Ubuntu, in WSL, and are copied to a server as they are by operator/teammind-host.ps1: Unix line
+# endings in every checkout, a Windows one included (git's core.autocrlf would otherwise make them CRLF).
+* text=auto eol=lf
+*.ps1 text eol=crlf

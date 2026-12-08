@@ -23,7 +23,8 @@ set -euo pipefail
 . "$(dirname "$0")/teammind-conf.sh"
 [ "$CLOUD" = host ] || die "$CONF is for $CLOUD: use teammind-prepare.sh; this script is for CLOUD=host"
 
-need ssh ssh-keygen age-keygen curl jq dig tar sha256sum
+if [ "$ON_SERVER" = 1 ]; then need curl jq dig tar sha256sum   # HOST=local: on the server, from teammind-host.ps1
+else need ssh ssh-keygen age-keygen curl jq dig tar sha256sum; fi
 need_gh=0; gh_for=""
 [[ -n $MEMORY_ARCHIVE || -n ${ARTIFACTS:-} ]] \
   || { need_gh=1; gh_for="to download the Memory API release; without access to xfabric-sec/olyvr, set MEMORY_ARCHIVE"; }
@@ -75,8 +76,11 @@ ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile="$KNOWN" -
 [ -z "$SSH_PUBLIC_KEY_FILE" ] || ssh_opts+=(-i "$SSH_PRIVATE_KEY_FILE")
 # shellcheck disable=SC2029  # the commands are meant to run on the server
 on_host() { ssh "${ssh_opts[@]}" -o StrictHostKeyChecking=yes "$SSH_USER@$HOST" "$@"; }
+# HOST=local: this is the server; the same commands run here, as ssh would run them there.
+[ "$ON_SERVER" = 0 ] || on_host() { bash -c "$*"; }
 
 say "The server: $SSH_USER@$HOST ($PUBLIC_IP)"
+if [ "$ON_SERVER" = 0 ]; then
 mkdir -p "$(dirname "$KNOWN")"
 # Everything after this, the secrets included, goes to the key pinned here, so it comes from the server's console, not
 # from whoever answers on the network first. TRUST_FIRST_CONTACT=1 is for a server you just made on a network you trust.
@@ -99,6 +103,7 @@ MSG
   echo "  compare with the server's own (its console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub); stop here if they differ"
 fi
 on_host true || die "ssh to $SSH_USER@$HOST failed, or refused the host key in $KNOWN: if the server was rebuilt, put its new key there from its console and rerun"
+fi
 on_host sudo -n true 2>/dev/null || die "$SSH_USER can't sudo without a password on $HOST (give it NOPASSWD, or use a user that has it)"
 
 # A run still going (a dropped connection, or another operator): follow it rather than change what it reads.
@@ -268,7 +273,8 @@ fi
 # ---------- 8. the bootstrap, as its own unit ----------
 say "The bootstrap (the first run takes a while: the memory API's install)"
 # Follow the log from now on; started first so no line is missed.
-ssh "${ssh_opts[@]}" -n -o StrictHostKeyChecking=yes "$SSH_USER@$HOST" sudo tail -n0 -F /var/log/teammind-bootstrap.log 2>/dev/null &
+if [ "$ON_SERVER" = 1 ]; then sudo tail -n0 -F /var/log/teammind-bootstrap.log 2>/dev/null </dev/null &
+else ssh "${ssh_opts[@]}" -n -o StrictHostKeyChecking=yes "$SSH_USER@$HOST" sudo tail -n0 -F /var/log/teammind-bootstrap.log 2>/dev/null & fi
 tail_pid=$!
 trap 'kill "$tail_pid" 2>/dev/null || true' EXIT
 if [ "$running" = 0 ]; then
