@@ -106,13 +106,22 @@ case $CLOUD in
     [[ $MACHINE_TYPE == Standard_* ]] || die "MACHINE_TYPE $MACHINE_TYPE isn't an Azure size; for example Standard_B2ms" ;;
 esac
 BROWSER_SESSION=${BROWSER_SESSION:-0}
+ON_SERVER=0
 if [ "$CLOUD" = host ]; then
   # An existing server, reached as you reach it with ssh: HOST is its address or an alias in ~/.ssh/config.
   [ -n "${HOST:-}" ] || die "HOST is required with CLOUD=host: the server's address, or its alias in ~/.ssh/config"
   [[ $HOST != *@* ]] || die "HOST: the address alone; put the user in SSH_USER (HOST=${HOST#*@} SSH_USER=${HOST%%@*})"
   [[ $HOST =~ ^[A-Za-z0-9._:-]+$ && $HOST != -* ]] || die "HOST: an address or ssh alias (letters, digits, . _ - :)"
-  ssh_g=$(ssh -G "$HOST" 2>/dev/null) || die "ssh -G $HOST failed"
-  SSH_USER=${SSH_USER:-$(printf '%s\n' "$ssh_g" | awk '$1 == "user" {print $2; exit}')}
+  # HOST=local: the scripts run on the server itself, put there by operator/teammind-host.ps1 from Windows. No ssh;
+  # PUBLIC_IP and the age public keys come in the settings (no private key is ever made on the server).
+  [ "$HOST" != local ] || ON_SERVER=1
+  if [ "$ON_SERVER" = 1 ]; then
+    ssh_g=""; SSH_USER=$(id -un)
+    [ -n "${PUBLIC_IP:-}" ] || die "HOST=local needs PUBLIC_IP: the server's public address"
+  else
+    ssh_g=$(ssh -G "$HOST" 2>/dev/null) || die "ssh -G $HOST failed"
+    SSH_USER=${SSH_USER:-$(printf '%s\n' "$ssh_g" | awk '$1 == "user" {print $2; exit}')}
+  fi
   [[ $SSH_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SSH_USER $SSH_USER isn't a user name"
   # Readers and the A record need the public address; an alias may point at a VPN or private one.
   if [ -z "${PUBLIC_IP:-}" ]; then
@@ -131,7 +140,7 @@ if [ "$CLOUD" = host ]; then
   # the network unless TRUST_FIRST_CONTACT=1). KNOWN_NAME is how ssh looks the server up in that file.
   KNOWN=$HERE/host/.known-hosts/$NAME
   KNOWN_NAME=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostkeyalias" {print $2; exit}')
-  if [ -z "$KNOWN_NAME" ]; then
+  if [ -z "$KNOWN_NAME" ] && [ "$ON_SERVER" = 0 ]; then
     KNOWN_NAME=$(printf '%s\n' "$ssh_g" | awk '$1 == "hostname" {print $2; exit}')
     kh_port=$(printf '%s\n' "$ssh_g" | awk '$1 == "port" {print $2; exit}')
     [ "${kh_port:-22}" = 22 ] || KNOWN_NAME="[$KNOWN_NAME]:$kh_port"
@@ -154,7 +163,7 @@ ROOT=$HERE/$CLOUD
 BACKUPS_ROOT=$ROOT/backups
 SERVER_DATA_DIR=.terraform-$NAME          # TF_DATA_DIR of the server root, one per server
 BACKUPS_DATA_DIR=.terraform-$BACKUP_ENV   # and of the backups root
-CONFIG_DIR=~/.config/teammind
+CONFIG_DIR=${TEAMMIND_CONFIG_DIR:-~/.config/teammind}   # teammind-host.ps1 points it at its own folder on the server
 
 # The key a staged bundle is recorded under in the record file $1: the memory run or archive, and the Olyvr run. An
 # archive counts by its tag and its SHA-256, so one re-sent under the same name is staged again. Once staged the file
@@ -176,6 +185,13 @@ stage_key() {
 # Your age key (made if missing) and the break-glass recipient (a key made at ~/teammind-backup-breakglass.key when
 # BREAKGLASS_RECIPIENT is empty): sets AGE_RECIPIENT and BREAKGLASS_RECIPIENT, every backup set's two recipients.
 age_keys() {
+  if [ "${ON_SERVER:-0}" = 1 ]; then
+    # On the server itself: only public keys. The private ones stay on the operator's machine (teammind-host.ps1).
+    [[ ${AGE_RECIPIENT:-} =~ ^age1[0-9a-z]+$ ]] || die "HOST=local needs AGE_RECIPIENT, your age public key: private keys are never made on the server"
+    [[ ${BREAKGLASS_RECIPIENT:-} =~ ^age1[0-9a-z]+$ ]] || die "HOST=local needs BREAKGLASS_RECIPIENT, the break-glass age public key"
+    [ "$BREAKGLASS_RECIPIENT" != "$AGE_RECIPIENT" ] || die "the break-glass key must differ from yours"
+    return 0
+  fi
   if [ ! -f "$AGE_KEY" ]; then
     mkdir -p "$(dirname "$AGE_KEY")" && chmod 700 "$(dirname "$AGE_KEY")"
     age-keygen -o "$AGE_KEY" 2>/dev/null
