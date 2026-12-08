@@ -123,6 +123,23 @@ SFTP host, a bucket with a key), or `PULL_SSH_PUBLIC_KEY` for a PC that pulls (t
 both; the bootstrap refuses a host with neither. To change the server, edit the settings and rerun the script: the bootstrap
 redoes only the steps whose inputs changed ("Changing a running server"), a new key file included.
 
+**From Windows**, without WSL: `operator\teammind-host.ps1` takes the same settings file and needs only what Windows 10
+and 11 ship (ssh, scp, tar, curl), plus `age-keygen.exe` once to make the backup keys (`winget install FiloSottile.age`):
+
+```powershell
+git clone -c core.autocrlf=false https://github.com/causal-dynamics-lab/terraform.git; cd terraform\olyvr-teammind
+copy operator\teammind.conf.host.example host\teammind.conf; notepad host\teammind.conf
+powershell -ExecutionPolicy Bypass -File operator\teammind-host.ps1 host\teammind.conf
+```
+
+It checks the host key and sudo, runs the preflight, and makes the age keys on Windows (only their public halves go to
+the server). It installs `jq`, `curl` and `dig` on the server if they're missing, then copies the scripts, the settings
+and the files they name to `~/.teammind/<name>/` (mode 700). There it runs `teammind-host.sh` with `HOST=local`: the
+same steps, without ssh. Finally it brings the reader token and the signing key back to `%USERPROFILE%\.config\teammind\`
+and deletes the secret files and the archive from the server. The memory engine comes from `MEMORY_ARCHIVE`, since
+there's no GitHub on Windows. `.gitattributes` keeps the scripts' line endings Unix in a Windows checkout, and the
+script refuses CRLF ones.
+
 There is no destroy. To give the server back as it was: `systemctl disable --now olyvr`, remove `olyvr.service`,
 `/opt/olyvr`, `/var/lib/olyvr`, `/etc/olyvr`, `/var/backups/teammind`, the `olyvr` and `teammind-pull` users, the
 cron files `/etc/cron.d/teammind-*`, `/etc/logrotate.d/olyvr-memory`, and the `teammind` database and role

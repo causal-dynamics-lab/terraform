@@ -13,15 +13,22 @@
 set -euo pipefail
 ip=$1; user=$2; timeout=$3; known=$4; key=${READY_PRIVATE_KEY_FILE:-}; unit=${BOOTSTRAP_UNIT:-}
 [[ -z $unit || $unit =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "BOOTSTRAP_UNIT $unit isn't a unit name" >&2; exit 1; }
-if [ "${KEEP_KNOWN_HOSTS:-0}" = 1 ]; then
-  [ -s "$known" ] || { echo "$known holds no host key: pin it first" >&2; exit 1; }
-  strict=yes
+# <ip> local: this is the server (teammind-host.sh with HOST=local); the same commands run here, without ssh.
+if [ "$ip" = local ]; then
+  run() { bash -c "$1"; }
 else
-  rm -f "$known"; mkdir -p "$(dirname "$known")"; touch "$known"
-  strict=accept-new
+  if [ "${KEEP_KNOWN_HOSTS:-0}" = 1 ]; then
+    [ -s "$known" ] || { echo "$known holds no host key: pin it first" >&2; exit 1; }
+    strict=yes
+  else
+    rm -f "$known"; mkdir -p "$(dirname "$known")"; touch "$known"
+    strict=accept-new
+  fi
+  opts=(-o "StrictHostKeyChecking=$strict" -o "UserKnownHostsFile=$known" -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR)
+  [ -n "$key" ] && opts+=(-i "$key")
+  # shellcheck disable=SC2029  # the commands are meant to run on the VM
+  run() { ssh "${opts[@]}" "$user@$ip" "$1"; }
 fi
-opts=(-o "StrictHostKeyChecking=$strict" -o "UserKnownHostsFile=$known" -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR)
-[ -n "$key" ] && opts+=(-i "$key")
 end=$((SECONDS + timeout))
 while :; do
   # The unit's state is read before the markers: the unit writes its marker and then ends, so a unit already gone when
@@ -29,18 +36,17 @@ while :; do
   # active" is all that is left of it.)
   pre="a=0;"; gone=""
   [ -z "$unit" ] || { pre="a=0; systemctl is-active --quiet $unit || a=1;"; gone="elif [ \$a = 1 ]; then echo ENDED;"; }
-  # shellcheck disable=SC2029  # $pre and $gone are meant to expand here: the unit name, checked above
-  out=$(ssh "${opts[@]}" "$user@$ip" "$pre if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; $gone fi" 2>/dev/null || true)
+  out=$(run "$pre if [ -f /var/lib/olyvr/teammind-ready ]; then echo READY; cat /var/lib/olyvr/teammind-ready; elif [ -f /var/lib/olyvr/teammind-failed ]; then echo FAILED; $gone fi" 2>/dev/null || true)
   case $out in
     READY*) echo "${out#READY}"; exit 0 ;;
     FAILED*) echo "bootstrap failed on $ip; the end of /var/log/teammind-bootstrap.log:" >&2
-             ssh "${opts[@]}" "$user@$ip" 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
+             run 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
     ENDED*) echo "the bootstrap ($unit) ended on $ip without a ready or failed marker; the end of /var/log/teammind-bootstrap.log:" >&2
-            ssh "${opts[@]}" "$user@$ip" 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
+            run 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1 ;;
   esac
   if [ $SECONDS -ge $end ]; then
     echo "no ready marker on $ip after ${timeout}s; the end of /var/log/teammind-bootstrap.log:" >&2
-    ssh "${opts[@]}" "$user@$ip" 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1
+    run 'sudo tail -40 /var/log/teammind-bootstrap.log' >&2 || true; exit 1
   fi
   sleep 15
 done
