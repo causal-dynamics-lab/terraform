@@ -73,7 +73,11 @@ fi
 say "teammind-check on the VM"
 status=0; on_vm sudo teammind-check || status=$?
 
-say "The gate, from this machine"
+# On the server itself (HOST=local), through 127.0.0.1 with the gate's name: its own public address may be closed to
+# it. teammind-host.ps1 then checks the public address from Windows, as readers reach it.
+resolve=""
+if [ "$ON_SERVER" = 1 ]; then say "The gate, on the server (127.0.0.1)"; resolve=127.0.0.1
+else say "The gate, from this machine"; fi
 crt=()
 if [ "$TLS_MODE" = self_signed ]; then
   # Pin the certificate read over ssh, rather than trusting what the gate serves.
@@ -81,7 +85,7 @@ if [ "$TLS_MODE" = self_signed ]; then
   on_vm sudo cat /var/lib/olyvr/state/memory/tls/gate.crt > "$cert_file"
   crt=("$cert_file")
 fi
-gate=0; "$HERE/bootstrap/teammind-check.sh" "$url" "$(cat "$token_file")" "${crt[@]}" || gate=$?
+gate=0; TEAMMIND_CHECK_RESOLVE=$resolve "$HERE/bootstrap/teammind-check.sh" "$url" "$(cat "$token_file")" "${crt[@]}" || gate=$?
 
 cat <<EOF
 

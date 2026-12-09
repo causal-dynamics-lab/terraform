@@ -310,7 +310,8 @@ try {
     $overrides[$k] = "$RemoteHome/$dest"
   }
 
-  # The memory archive, unless the server already staged this very file (same tag and SHA-256).
+  # The memory archive, unless the server already staged this very file (same tag and SHA-256). teammind-host.sh stages
+  # it straight into /opt/olyvr/staged there and deletes it from in/ once staged.
   if ($MemoryArchive) {
     $leaf = Split-Path -Leaf $MemoryArchive
     $overrides['MEMORY_ARCHIVE'] = "$RemoteAbs/in/$leaf"
@@ -357,9 +358,10 @@ try {
     if ($new.Count -gt 0) { Add-Content -LiteralPath $signersLocal -Value $new; Write-Host "added the server's signing key to $signersLocal" }
   }
 
-  # The gate from this machine, as colleagues will reach it. A self-signed gate was already checked on the server
-  # against the certificate it holds; Windows has no way to pin it here.
-  if ($status -eq 0 -and $TlsMode -ne 'self_signed' -and (Test-Path -LiteralPath $tokenLocal)) {
+  # The gate from this machine, as colleagues will reach it, whatever the run's exit: the server checked its gate
+  # through 127.0.0.1, so this is the one check of the public address and the provider's firewall. A self-signed gate
+  # was already checked on the server against the certificate it holds; Windows has no way to pin it here.
+  if ($TlsMode -ne 'self_signed' -and (Test-Path -LiteralPath $tokenLocal)) {
     $url = "https://$(if ($Domain) { $Domain } else { $PublicIp }):$GatePort"
     $token = (Get-Content -LiteralPath $tokenLocal -Raw).Trim()
     $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Authorization: Bearer $token" "$url/health"
@@ -369,7 +371,11 @@ try {
 } finally {
   # The secret files and the archive leave the server whatever happened; the staged bundle and its record stay, so a
   # rerun with nothing changed stages nothing.
-  On-Server "rm -rf $Remote/secrets $Remote/in $Remote/out $Remote/teammind-preflight.sh $Remote/scripts.tar" | Out-Null
+  $cleanup = "rm -rf $Remote/secrets $Remote/in $Remote/out $Remote/teammind-preflight.sh $Remote/scripts.tar"
+  if ((On-Server $cleanup) -ne 0) {
+    Write-Host "couldn't delete the secret files from the server (the model key and the backup remotes' credentials may be there): run" -ForegroundColor Red
+    Write-Host "  ssh $Target '$cleanup'" -ForegroundColor Red
+  }
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
 if ($status -ne 0) { Write-Host "the setup on the server ended with exit $status (above)" -ForegroundColor Red }

@@ -8,7 +8,8 @@
 # 1. pins the server's ssh host key (host/.known-hosts/<name>) and checks sudo;
 # 2. checks the server can take TeamMind (bootstrap/teammind-preflight.sh over ssh), before anything of ours is on it;
 # 3. makes the age keys if missing and checks the model with its key;
-# 4. stages the bundle into host/bundles/ (the same reuse rule as teammind-prepare.sh);
+# 4. stages the bundle into host/bundles/ (the same reuse rule as teammind-prepare.sh; with HOST=local, on the server
+#    from teammind-host.ps1, straight into /opt/olyvr/staged/);
 # 5. copies the bundle to /opt/olyvr/staged/ and bootstrap/ to /opt/olyvr/bootstrap/, as root's files;
 # 6. writes the secrets to /etc/olyvr/secrets/ (root, 600) from the files the settings name, and bootstrap.env;
 # 7. with letsencrypt, checks DOMAIN points at the server;
@@ -179,13 +180,28 @@ else
         args=(--memory-run "$MEMORY_RUN")
       fi
       [ -n "$OLYVR_TRACK" ] || args+=(--olyvr-run "$OLYVR_RUN")
-      mkdir -p "$HERE/host/bundles"
-      out=$("$HERE/operator/teammind-stage.sh" "${args[@]}" "$HERE/host/bundles" | tee /dev/stderr)
+      if [ "$ON_SERVER" = 1 ]; then
+        # On the server (HOST=local): straight into /opt/olyvr/staged, as root's files (umask 022), not into
+        # host/bundles and then copied: two more copies on / would count against the bootstrap's preflight, which
+        # counts only /opt/olyvr/staged as free.
+        # shellcheck disable=SC2016  # $0 and $@ are the inner shell's: the stage script and its arguments
+        out=$(sudo sh -c 'umask 022; install -d -m 755 /opt/olyvr /opt/olyvr/staged; exec "$0" "$@"' \
+          "$HERE/operator/teammind-stage.sh" "${args[@]}" /opt/olyvr/staged | tee /dev/stderr)
+      else
+        mkdir -p "$HERE/host/bundles"
+        out=$("$HERE/operator/teammind-stage.sh" "${args[@]}" "$HERE/host/bundles" | tee /dev/stderr)
+      fi
       { echo "# $key_now"; printf '%s\n' "$out" | grep -E '^(artifacts|artifacts_sha256|memory_release) +='; } > "$record"
+    fi
+    if [ "$ON_SERVER" = 1 ]; then
+      # The archive teammind-host.ps1 copied (into ~/.teammind/<name>/in/) is in the bundle now: not needed until the
+      # next release, so it leaves before the bootstrap's preflight counts the space.
+      [[ -z $MEMORY_ARCHIVE || $MEMORY_ARCHIVE != "$(dirname "$HERE")"/in/* ]] || rm -f "$MEMORY_ARCHIVE"
     fi
     local_bundle=$(val artifacts); ARTIFACTS_SHA256=$(val artifacts_sha256); MEMORY_RELEASE=$(val memory_release)
     [[ -n $local_bundle && -n $ARTIFACTS_SHA256 && -n $MEMORY_RELEASE ]] || die "can't read $record"
     ARTIFACTS=/opt/olyvr/staged/$(basename "$local_bundle")
+    [ "$local_bundle" != "$ARTIFACTS" ] || local_bundle=""   # staged in place on the server: nothing to copy
   fi
   [[ $ARTIFACTS =~ $safe && $MEMORY_RELEASE =~ $safe && $ARTIFACTS_SHA256 =~ ^[0-9a-f]{64}$ ]] || die "the bundle's values look wrong"
 
@@ -209,6 +225,9 @@ else
       copy_dir "$local_bundle" "$ARTIFACTS"
     fi
   fi
+  # On the server, bundles an earlier version of these scripts staged into host/bundles: the bundle is in
+  # /opt/olyvr/staged now, the only place the server keeps one.
+  [ "$ON_SERVER" = 0 ] || rm -rf "$HERE/host/bundles"
 
   # ---------- 6. secrets and bootstrap.env ----------
   say "Secrets (/etc/olyvr/secrets, root only) and bootstrap.env"
@@ -288,7 +307,8 @@ READY_PRIVATE_KEY_FILE=${SSH_PUBLIC_KEY_FILE:+$SSH_PRIVATE_KEY_FILE} KEEP_KNOWN_
 kill "$tail_pid" 2>/dev/null || true
 
 # Older bundles, once the server is ready on the one bootstrap.env names: each holds an AppImage and a memory archive,
-# and a small server would fill up. A rollback restages from host/bundles/ on this machine.
+# and a small server would fill up. A rollback restages from host/bundles/ on this machine (from Windows, from the
+# older archive: teammind-host.ps1 keeps no bundle on the server but the current one).
 current=$(on_host "sudo sh -c '. /etc/olyvr/bootstrap.env; echo \$ARTIFACTS'")
 case $current in
   /opt/olyvr/staged/?*)

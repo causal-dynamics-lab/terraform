@@ -135,15 +135,17 @@ powershell -ExecutionPolicy Bypass -File operator\teammind-host.ps1 host\teammin
 It checks the host key and sudo, runs the preflight, and makes the age keys on Windows (only their public halves go to
 the server). It installs `jq`, `curl` and `dig` on the server if they're missing, then copies the scripts, the settings
 and the files they name to `~/.teammind/<name>/` (mode 700). There it runs `teammind-host.sh` with `HOST=local`: the
-same steps, without ssh. Finally it brings the reader token and the signing key back to `%USERPROFILE%\.config\teammind\`
-and deletes the secret files and the archive from the server. The memory engine comes from `MEMORY_ARCHIVE`, since
-there's no GitHub on Windows. `.gitattributes` keeps the scripts' line endings Unix in a Windows checkout, and the
-script refuses CRLF ones.
+same steps, without ssh, staging the bundle straight into `/opt/olyvr/staged` (only the current one is kept). Finally
+it brings the reader token and the signing key back to `%USERPROFILE%\.config\teammind\` and deletes the secret files
+and the archive from the server. It checks the gate from Windows too, as readers reach it, while the server checks
+its own through 127.0.0.1. The memory engine comes from `MEMORY_ARCHIVE`, since there's no GitHub on Windows.
+`.gitattributes` keeps the scripts' line endings Unix in a Windows checkout, and the script refuses CRLF ones.
 
 There is no destroy. To give the server back as it was: `systemctl disable --now olyvr`, remove `olyvr.service`,
 `/opt/olyvr`, `/var/lib/olyvr`, `/etc/olyvr`, `/var/backups/teammind`, the `olyvr` and `teammind-pull` users, the
 cron files `/etc/cron.d/teammind-*`, `/etc/logrotate.d/olyvr-memory`, and the `teammind` database and role
-(`DROP DATABASE teammind; DROP ROLE teammind;`), and PostgreSQL itself if it came with TeamMind.
+(`DROP DATABASE teammind; DROP ROLE teammind;`), and PostgreSQL itself if it came with TeamMind. Set up from Windows,
+also the ssh user's `~/.teammind/<name>/`.
 
 ## State
 
