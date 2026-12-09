@@ -13,7 +13,9 @@
 # From a laptop: teammind-check https://host:8013 <token> [gate.crt]: /health, /collections with and without the
 # token. A self-signed gate (the default) is pinned, as readers do: give its certificate (the host's
 # /var/lib/olyvr/state/memory/tls/gate.crt), or none to fetch it from the server and print its SHA-256 fingerprint
-# to compare with the one the host's Settings → Server pane shows.
+# to compare with the one the host's Settings → Server pane shows. TEAMMIND_CHECK_RESOLVE=<address> connects there
+# instead of where the name resolves, with the same name for TLS: on the server itself, 127.0.0.1, since its own public
+# address may be closed to it (a firewall that lets only readers in, or no NAT hairpin).
 set -euo pipefail
 if [ $# -eq 0 ] || [ "$1" = --health ]; then
   health_only=0; [ "${1:-}" = --health ] && health_only=1
@@ -91,12 +93,17 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
 fi
 BASE=${1%/}; TOKEN=$2; CERT=${3:-}
 hostport=${BASE#https://}; hostport=${hostport%%/*}
+[[ $hostport == *:* ]] || hostport=$hostport:443
+connect=$hostport; resolve=()
+if [ -n "${TEAMMIND_CHECK_RESOLVE:-}" ]; then
+  connect=$TEAMMIND_CHECK_RESOLVE:${hostport##*:}; resolve=(--resolve "$hostport:$TEAMMIND_CHECK_RESOLVE")
+fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 pin=()
-if ! curl -fsS -o /dev/null -H "Authorization: Bearer $TOKEN" "$BASE/health" 2>/dev/null; then
+if ! curl "${resolve[@]}" -fsS -o /dev/null -H "Authorization: Bearer $TOKEN" "$BASE/health" 2>/dev/null; then
   # The system's CAs refuse it (self-signed), so pin the certificate's public key, as readers do.
   if [ -z "$CERT" ]; then
-    openssl s_client -connect "$hostport" -servername "${hostport%%:*}" </dev/null 2>/dev/null | openssl x509 > "$tmp/gate.crt"
+    openssl s_client -connect "$connect" -servername "${hostport%%:*}" </dev/null 2>/dev/null | openssl x509 > "$tmp/gate.crt"
     CERT=$tmp/gate.crt
     echo "no certificate given; using the server's, with fingerprint $(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | cut -d= -f2)"
     echo "compare it with the one the host's Settings → Server pane shows"
@@ -104,7 +111,7 @@ if ! curl -fsS -o /dev/null -H "Authorization: Bearer $TOKEN" "$BASE/health" 2>/
   openssl x509 -in "$CERT" -pubkey -noout > "$tmp/gate.pub"
   pin=(--insecure --pinnedpubkey "$tmp/gate.pub")
 fi
-c() { curl "${pin[@]}" "$@"; }
+c() { curl "${resolve[@]}" "${pin[@]}" "$@"; }
 c -fsS -o /dev/null -w "/health %{http_code}\n" -H "Authorization: Bearer $TOKEN" "$BASE/health"
 code=$(c -sS -o /dev/null -w '%{http_code}' "$BASE/collections"); echo "/collections without a token: $code"; [ "$code" = 401 ]
 c -fsS -H "Authorization: Bearer $TOKEN" "$BASE/collections" | head -c 300; echo

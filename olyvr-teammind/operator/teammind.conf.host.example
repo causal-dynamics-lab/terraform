@@ -8,6 +8,11 @@
 # Only the lines marked "required" need a value; the rest have the defaults shown. It is read by bash: no spaces
 # around =, and quote values with spaces.
 #
+# From Windows: operator\teammind-host.ps1 reads this same file (powershell -ExecutionPolicy Bypass -File
+# operator\teammind-host.ps1 host\teammind.conf). Paths may be Windows ones (C:\Users\you\key.txt, in quotes when they hold
+# spaces); MEMORY_ARCHIVE is required there (no GitHub on Windows); HOST=local is what it writes for the run on the
+# server itself, never set it here.
+#
 # What the server needs: Ubuntu 24.04 on x86_64, a full VM (KVM; not an OpenVZ or LXC container), 4 GB of memory
 # (8 GB recommended; under 8 GB, 2 GB of swap), 20 GB free, ports 80 and the gate port free, and no PostgreSQL but
 # an empty 16. teammind-host.sh checks all of it before it copies anything.

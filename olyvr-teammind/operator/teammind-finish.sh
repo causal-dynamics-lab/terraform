@@ -13,9 +13,15 @@
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
-need ssh jq
+need jq
+[ "$ON_SERVER" = 1 ] || need ssh
 
-if [ "$CLOUD" = host ]; then
+if [ "$ON_SERVER" = 1 ]; then
+  # HOST=local: this is the server (teammind-host.ps1 put the scripts here); TEAMMIND_CONFIG_DIR is its folder, which
+  # it copies back to the operator's machine and then deletes.
+  ip=$PUBLIC_IP; target=$PUBLIC_IP; url="https://${DOMAIN:-$PUBLIC_IP}:$GATE_PORT"
+  known=""; ssh_opts=()
+elif [ "$CLOUD" = host ]; then
   # ssh by HOST (an alias keeps its port and jump settings), with the host key teammind-host.sh pinned.
   ip=$PUBLIC_IP; target=$HOST; url="https://${DOMAIN:-$PUBLIC_IP}:$GATE_PORT"
   known=$KNOWN
@@ -34,10 +40,12 @@ else
   known=$ROOT/.terraform/teammind-known-hosts
   ssh_opts=(-i "$SSH_PRIVATE_KEY_FILE" -o BatchMode=yes -o ConnectTimeout=15)
 fi
-if [ -s "$known" ]; then ssh_opts+=(-o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes)
+if [ "$ON_SERVER" = 1 ]; then :
+elif [ -s "$known" ]; then ssh_opts+=(-o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes)
 else ssh_opts+=(-o StrictHostKeyChecking=accept-new); fi
 # shellcheck disable=SC2029  # the commands are meant to run on the VM
 on_vm() { ssh "${ssh_opts[@]}" "$SSH_USER@$target" "$@"; }
+[ "$ON_SERVER" = 0 ] || on_vm() { bash -c "$*"; }
 
 mkdir -p "$CONFIG_DIR" && chmod 700 "$CONFIG_DIR"
 
@@ -65,7 +73,11 @@ fi
 say "teammind-check on the VM"
 status=0; on_vm sudo teammind-check || status=$?
 
-say "The gate, from this machine"
+# On the server itself (HOST=local), through 127.0.0.1 with the gate's name: its own public address may be closed to
+# it. teammind-host.ps1 then checks the public address from Windows, as readers reach it.
+resolve=""
+if [ "$ON_SERVER" = 1 ]; then say "The gate, on the server (127.0.0.1)"; resolve=127.0.0.1
+else say "The gate, from this machine"; fi
 crt=()
 if [ "$TLS_MODE" = self_signed ]; then
   # Pin the certificate read over ssh, rather than trusting what the gate serves.
@@ -73,7 +85,7 @@ if [ "$TLS_MODE" = self_signed ]; then
   on_vm sudo cat /var/lib/olyvr/state/memory/tls/gate.crt > "$cert_file"
   crt=("$cert_file")
 fi
-gate=0; "$HERE/bootstrap/teammind-check.sh" "$url" "$(cat "$token_file")" "${crt[@]}" || gate=$?
+gate=0; TEAMMIND_CHECK_RESOLVE=$resolve "$HERE/bootstrap/teammind-check.sh" "$url" "$(cat "$token_file")" "${crt[@]}" || gate=$?
 
 cat <<EOF
 
