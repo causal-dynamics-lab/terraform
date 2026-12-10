@@ -12,5 +12,6 @@ loki_data_source       = "grafanacloud-<stack>-logs"
 
 servers = {
   teammind = { url = "https://teammind.example.com:8013/collections" }
-  dogfood  = { url = "https://dogfood.olyvr.ai:8013/collections", self_signed = true }
+  dogfood  = { url = "https://dogfood.olyvr.ai:8013/collections" }
+  # a gate with tls_mode = self_signed: { url = "…", self_signed = true }
 }

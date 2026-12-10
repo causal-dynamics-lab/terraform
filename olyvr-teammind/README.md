@@ -447,7 +447,8 @@ a backup and prints what to drop when happy. Options:
 
 Grafana Alloy on the VM sends its metrics (CPU, memory, disk, network, the `olyvr` and PostgreSQL units, and
 `teammind-check`'s result every minute) and its logs (those units' journal, the memory API's `server.log`, the
-bootstrap and backup logs) to Grafana Cloud, labelled `teammind_server` = `name`. `monitoring/` makes the alerts,
+bootstrap and backup logs) to Grafana Cloud, labelled `teammind_server` = `name`. Document titles and other names
+of a team's content are redacted on the VM before the logs leave it. `monitoring/` makes the alerts,
 sends them to PagerDuty, and calls each gate from Grafana's probes. The plan, with the alert list:
 [docs/teammind-monitoring.md](docs/teammind-monitoring.md).
 

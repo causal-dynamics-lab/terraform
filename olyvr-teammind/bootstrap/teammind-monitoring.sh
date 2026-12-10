@@ -174,7 +174,7 @@ loki.source.journal "units" {
   max_age       = "12h"
   relabel_rules = loki.relabel.journal.rules
   labels        = { job = "teammind/journal", instance = "$inst" }
-  forward_to    = [loki.write.grafana.receiver]
+  forward_to    = [loki.process.redact.receiver]
 }
 
 local.file_match "logs" {
@@ -188,7 +188,7 @@ local.file_match "logs" {
 
 loki.source.file "logs" {
   targets    = local.file_match.logs.targets
-  forward_to = [loki.write.grafana.receiver]
+  forward_to = [loki.process.redact.receiver]
 }
 
 loki.write "grafana" {
@@ -202,6 +202,29 @@ loki.write "grafana" {
       username = "$GRAFANA_LOGS_USER"
       password = local.file.token.content
     }
+  }
+}
+ALLOY
+  # Quoted: the regexes are Alloy raw strings, which the shell must leave alone.
+  cat <<'ALLOY'
+
+// What a team stored stays on the server: every line goes through here before Loki. Colour codes go first, so the
+// memory API's lines read as "document='…'" and the error alert matches "[error ".
+loki.process "redact" {
+  forward_to = [loki.write.grafana.receiver]
+  stage.replace {
+    expression = `(\x1b\[[0-9;]*m)`
+    replace    = ""
+  }
+  // The memory API names each document it ingests: its title, file name and paths.
+  stage.replace {
+    expression = `\b(?:document|filename|raw_path|upload_path|message)=('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^ ]+)`
+    replace    = "<redacted>"
+  }
+  // Dreaming says in the model's words why it skipped a document.
+  stage.replace {
+    expression = `Dreaming skipped \S+: (.+)`
+    replace    = "<redacted>"
   }
 }
 ALLOY
