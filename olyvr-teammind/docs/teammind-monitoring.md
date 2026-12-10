@@ -50,6 +50,13 @@ left under CI's 15 KiB limit). It also runs by hand on a VM that Terraform didn'
   - **Logs** to Loki: the journal of those units, the memory API's `server.log` and `install.log`, the
     bootstrap and backup logs.
   - Every series and stream carries `teammind_server` (the Terraform `name`, or the hostname) and `cloud`.
+  - Before Loki, every line goes through `loki.process "redact"`: colour codes go, and so does what names a team's
+    content, as `<redacted>`: values of keys that name a document or carry its words (`document=`, `filename=`,
+    `*_path=`, `*message=`, `title=`, …; quoted to the closing quote, unquoted to the end of the line), paths under
+    `/var/lib/olyvr/state/` and `.memory_api/` as exceptions print them, all that follows "Dreaming skipped", and
+    PostgreSQL's DETAIL, STATEMENT, QUERY and CONTEXT. Search text is not logged (checked on dogfood 2026-12-10).
+    A reason the model wrote over several lines reaches the journal as several entries, and only the first is
+    redacted; Olyvr should log it on one line.
 
 `teammind-monitoring collect` runs `teammind-check` (readiness when the backup tools are installed, health
 otherwise) and writes:
@@ -83,7 +90,7 @@ contact point through their own notification settings, so the stack's notificati
 | CPUHigh | CPU busy over 90% for 15 minutes | warning |
 | TeamMindCertExpiring | the gate's certificate expires within 14 days | warning |
 | OlyvrRestartLoop | systemd restarted `olyvr.service` more than 3 times in 15 minutes (`NRestarts`) | warning |
-| OlyvrErrorBurst | more than 20 ERROR or Traceback lines in 5 minutes (Loki) | warning |
+| OlyvrErrorBurst | more than 20 lines logged at error level (ERROR, CRITICAL, FATAL) in 5 minutes (Loki; tracebacks not counted) | warning |
 
 The outside check calls `https://<domain>:<port>/collections` every minute and expects 401 (no token). It catches
 what the VM can't see of itself: the firewall, DNS, a lapsed certificate, the public address. The probes' addresses
@@ -94,11 +101,15 @@ must be inside `reader_cidrs`.
 Changed 2026-11-18: the existing servers were tests and are not migrated. The first rollout is a new server created
 with `grafana_secret` set (and a bundle that has `teammind-monitoring.sh`), then the checks in step 1.
 
+0. Order: the servers run the new `teammind-monitoring` before `monitoring/` is applied, since OlyvrErrorBurst
+   reads the memory API's lines with Alloy's colour codes already stripped.
 1. The test server (`atiqur-test-01`): rerun the bootstrap with the new variables; apply `monitoring/`; stop
    `olyvr` and see TeamMindUnhealthy and OlyvrServiceDown page; start it and see them resolve. The server needs a
    bundle staged from this branch: older bundles have no `teammind-monitoring.sh`.
-2. Read what `server.log` and the `olyvr` journal hold before trusting Loki with them: search text there is the
-   team's content. Drop such lines in Alloy if any.
+2. Read what `server.log` and the `olyvr` journal hold before trusting Loki with them. Done on dogfood 2026-12-10:
+   no search text; document titles and Dreaming's reasons, now redacted in Alloy. On dogfood, counting Traceback
+   lines would have fired OlyvrErrorBurst in 35 of 461 five-minute windows in a week (one job's retries); error-level
+   lines alone never passed 18.
 3. dogfood (`olyvr-memory`, hand-built, no Secret Manager): copy `teammind-check.sh` and `teammind-monitoring.sh`
    to `/usr/local/bin`, write `/etc/olyvr/session-token` (from `OLYVR_SESSION_TOKEN` in `olyvr.env`),
    `/etc/olyvr/monitoring.env` and `/etc/olyvr/grafana.env` by hand, run `teammind-monitoring install`; check that
