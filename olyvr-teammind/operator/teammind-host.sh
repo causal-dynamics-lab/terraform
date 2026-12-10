@@ -167,7 +167,10 @@ else
     fi
     key_now=$(stage_key "$record")
     val() { sed -n "s/^$1 *= *\"\(.*\)\"$/\1/p" "$record"; }
-    if [ -f "$record" ] && grep -qxF "# $key_now" "$record" && [ -f "$(val artifacts)/SHA256SUMS" ]; then
+    # On the server the bundle is in /opt/olyvr/staged, which only root can read. sums is set only once the record is
+    # there: val reads it, and set -e would end the script on a first run.
+    if [ -f "$record" ] && grep -qxF "# $key_now" "$record" && sums="$(val artifacts)/SHA256SUMS" \
+      && if [ "$ON_SERVER" = 1 ]; then sudo -n test -f "$sums"; else [ -f "$sums" ]; fi; then
       echo "already staged ($key_now)"
     else
       [ -n "$OLYVR_TRACK" ] || [ -n "${OLYVR_RUN:-}" ] || die "OLYVR_TRACK=\"\" needs OLYVR_RUN (a Release run id)"
