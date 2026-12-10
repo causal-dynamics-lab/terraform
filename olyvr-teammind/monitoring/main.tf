@@ -139,9 +139,11 @@ locals {
 
   log_rules = {
     OlyvrErrorBurst = {
-      # Lines logged at error level: Olyvr's " ERROR " and the memory API's "[error ". Not "Traceback": a logged
-      # exception is one ERROR line and a traceback of ten more, so counting both fired on the retries of one failing job.
-      expr    = "sum by (teammind_server) (count_over_time({job=~\"teammind/(journal|memory)\"} |~ \" (ERROR|CRITICAL) |\\\\[(error|critical) \" [5m]))"
+      # Lines logged at error level: Olyvr's " ERROR ", uvicorn's and PostgreSQL's "ERROR:", FATAL, and the memory API's
+      # "[error " (after Alloy strips its colour codes, so apply this root after the servers run the new
+      # teammind-monitoring). Not "Traceback": a logged exception is one ERROR line and a traceback of ten more, so
+      # counting both fired on the retries of one failing job.
+      expr    = "sum by (teammind_server) (count_over_time({job=~\"teammind/(journal|memory)\"} |~ \"(^|[ \\\\[])(ERROR|CRITICAL|FATAL)[: \\\\]]|\\\\[(error|critical) \" [5m]))"
       op      = "gt", threshold = 20, for = "0s", severity = "warning", no_data = "OK"
       summary = "{{ $values.A.Value }} errors logged in 5 minutes on {{ $labels.teammind_server }}."
       runbook = "Explore, Loki: {teammind_server=\"…\", job=~\"teammind/.*\"} |~ \" ERROR |\\\\[error \", then the Traceback lines after each."

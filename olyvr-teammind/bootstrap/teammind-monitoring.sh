@@ -216,14 +216,25 @@ loki.process "redact" {
     expression = `(\x1b\[[0-9;]*m)`
     replace    = ""
   }
-  // The memory API names each document it ingests: its title, file name and paths.
+  // Keys that name a document or carry its words (document=, filename=, error_message=, file_path=, title=, …): a
+  // quoted value to its closing quote, an unquoted one to the end of the line, since it may have spaces.
   stage.replace {
-    expression = `\b(?:document|filename|raw_path|upload_path|message)=('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^ ]+)`
+    expression = `(?:^|[^A-Za-z0-9])[A-Za-z_]*(?:document|filename|file_name|title|subject|query|text|content|path|message|reason)=('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|.*)`
     replace    = "<redacted>"
   }
-  // Dreaming says in the model's words why it skipped a document.
+  // Paths to stored content with no key= in front, as exceptions print them: quoted, or to the end of the line.
   stage.replace {
-    expression = `Dreaming skipped \S+: (.+)`
+    expression = `('[^'\n]*(?:/var/lib/olyvr/state/|\.memory_api/)[^'\n]*'|"[^"\n]*(?:/var/lib/olyvr/state/|\.memory_api/)[^"\n]*"|(?:/var/lib/olyvr/state/|\.memory_api/).*)`
+    replace    = "<redacted>"
+  }
+  // Dreaming names what it skipped and says why in the model's words: all of it, whatever the item's name holds.
+  stage.replace {
+    expression = `(?s)Dreaming skipped (.*)`
+    replace    = "<redacted>"
+  }
+  // PostgreSQL's DETAIL (key values), STATEMENT and QUERY (SQL with literals) and CONTEXT lines.
+  stage.replace {
+    expression = `(?s)\b(?:DETAIL|STATEMENT|QUERY|CONTEXT):\s+(.*)`
     replace    = "<redacted>"
   }
 }
