@@ -184,6 +184,11 @@ stage_key() {
 
 # Your age key (made if missing) and the break-glass recipient (a key made at ~/teammind-backup-breakglass.key when
 # BREAKGLASS_RECIPIENT is empty): sets AGE_RECIPIENT and BREAKGLASS_RECIPIENT, every backup set's two recipients.
+# age 1.3+ makes post-quantum keys by default, which the server's age (Ubuntu 24.04: 1.1.1) can't encrypt to.
+age_keygen_new() {
+  if age-keygen --help 2>&1 | grep -q -- -pq; then age-keygen -pq=false -o "$1"; else age-keygen -o "$1"; fi 2>/dev/null
+}
+
 age_keys() {
   if [ "${ON_SERVER:-0}" = 1 ]; then
     # On the server itself: only public keys. The private ones stay on the operator's machine (teammind-host.ps1).
@@ -194,20 +199,21 @@ age_keys() {
   fi
   if [ ! -f "$AGE_KEY" ]; then
     mkdir -p "$(dirname "$AGE_KEY")" && chmod 700 "$(dirname "$AGE_KEY")"
-    age-keygen -o "$AGE_KEY" 2>/dev/null
+    age_keygen_new "$AGE_KEY"
     echo "made your age key: $AGE_KEY"
   fi
   AGE_RECIPIENT=$(age-keygen -y "$AGE_KEY")
   if [ -z "${BREAKGLASS_RECIPIENT:-}" ]; then
     local bg=~/teammind-backup-breakglass.key
     if [ ! -f "$bg" ]; then
-      age-keygen -o "$bg" 2>/dev/null
+      age_keygen_new "$bg"
       echo "made the break-glass key: $bg"
       echo "  MOVE IT OFFLINE (a 1Password item), then delete it here and set BREAKGLASS_RECIPIENT in $CONF"
     fi
     BREAKGLASS_RECIPIENT=$(age-keygen -y "$bg")
   fi
   [[ $BREAKGLASS_RECIPIENT =~ ^age1[0-9a-z]+$ ]] || die "BREAKGLASS_RECIPIENT isn't an age public key"
+  [[ $AGE_RECIPIENT$BREAKGLASS_RECIPIENT != *age1pq1* ]]     || die "a post-quantum age key (age1pq1…), which the server's age 1.1 can't encrypt to: make one with age-keygen -pq=false"
   [ "$BREAKGLASS_RECIPIENT" != "$AGE_RECIPIENT" ] || die "the break-glass key must differ from yours"
 }
 

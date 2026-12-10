@@ -62,7 +62,7 @@ foreach ($line in Get-Content -LiteralPath $ConfPath) {
     $k = $Matches[1]; $v = $Matches[2].Trim()
     if ($v.StartsWith('"') -and $v.IndexOf('"', 1) -gt 0) { $v = $v.Substring(1, $v.IndexOf('"', 1) - 1) }
     elseif ($v.StartsWith("'") -and $v.IndexOf("'", 1) -gt 0) { $v = $v.Substring(1, $v.IndexOf("'", 1) - 1) }
-    else { $v = ($v -replace '\s+#.*$', '').Trim() }
+    else { $v = ($v -replace '(^|\s+)#.*$', '').Trim() }
     $Settings[$k] = $v
   }
 }
@@ -240,15 +240,20 @@ if ($Running) {
 # ---------- 3. your age keys, here ----------
 Say "Backup encryption keys (private halves stay on this machine)"
 function Get-AgeRecipient([string]$KeyPath) {
-  foreach ($l in Get-Content -LiteralPath $KeyPath) { if ($l -match '^# public key: (age1[0-9a-z]+)$') { return $Matches[1] } }
+  foreach ($l in Get-Content -LiteralPath $KeyPath) {
+    if ($l -match '^# public key: age1pq1') { Die "$KeyPath is a post-quantum age key, which the server's age 1.1 can't encrypt to: delete it and rerun (or make one with age-keygen -pq=false)" }
+    if ($l -match '^# public key: (age1[0-9a-z]+)$') { return $Matches[1] }
+  }
   Die "$KeyPath has no '# public key:' line: is it an age key made by age-keygen?"
 }
 function New-AgeKey([string]$KeyPath) {
   if (-not (Get-Command 'age-keygen.exe' -ErrorAction SilentlyContinue)) {
-    Die "age-keygen.exe is needed once, to make $KeyPath: winget install FiloSottile.age (or https://github.com/FiloSottile/age/releases), then rerun"
+    Die "age-keygen.exe is needed once, to make ${KeyPath}: winget install FiloSottile.age (or https://github.com/FiloSottile/age/releases), then rerun"
   }
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $KeyPath) | Out-Null
-  & age-keygen.exe -o $KeyPath 2>&1 | Out-Null
+  # age 1.3+ makes post-quantum keys by default, which the server's age (Ubuntu 24.04: 1.1.1) can't encrypt to.
+  $pq = @(); if ((& age-keygen.exe --help 2>&1 | Out-String) -match '-pq') { $pq = @('-pq=false') }
+  & age-keygen.exe @pq -o $KeyPath 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { Die "age-keygen couldn't write $KeyPath" }
   & icacls.exe $KeyPath /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
 }
@@ -318,7 +323,7 @@ try {
     $sha16 = (Get-FileHash -Algorithm SHA256 -LiteralPath $MemoryArchive).Hash.ToLower().Substring(0, 16)
     # As teammind-host.sh decides: the record names this file, and the bundle it records is still there.
     $rec = "$Remote/olyvr-teammind/host/$Name.bundle"
-    $have = On-Server "grep -qxF '# memory_archive=$MemoryTag sha256=$sha16 olyvr_run=' $rec 2>/dev/null && a=`$(sed -n 's/^artifacts *= *.\(.*\).$/\1/p' $rec) && test -f `${a:-/nonexistent}/SHA256SUMS"
+    $have = On-Server "grep -qxF '# memory_archive=$MemoryTag sha256=$sha16 olyvr_run=' $rec 2>/dev/null && a=`$(sed -n 's/^artifacts *= *.\(.*\).$/\1/p' $rec) && sudo -n test -f `${a:-/nonexistent}/SHA256SUMS"
     if ($have -eq 0) { Write-Host "the server already staged $leaf" }
     else {
       Write-Host ("copying {0} ({1:N0} MB)" -f $leaf, ((Get-Item -LiteralPath $MemoryArchive).Length / 1MB))
