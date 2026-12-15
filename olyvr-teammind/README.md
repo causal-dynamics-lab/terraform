@@ -317,7 +317,7 @@ and redoes itself when they change:
 | Changed | What the rerun does |
 | --- | --- |
 | `ARTIFACTS`, `ARTIFACTS_SHA256` | stops Olyvr, unpacks the bundle's AppImage and tools, replaces the memory API's source and venv, starts it |
-| `OLYVR_TRACK`, or a newer release on that track | stops Olyvr, unpacks the track's newest AppImage (and the bundle's tools), starts it. A rerun with nothing else changed is how a server updates Olyvr |
+| `OLYVR_TRACK`, or a newer release on that track | stops Olyvr, unpacks the track's newest AppImage (and the bundle's tools), starts it. A rerun with nothing else changed is how a server updates Olyvr. A release that changes the database copies it first, many minutes on a big one; the bootstrap waits as long as that makes progress |
 | `MEMORY_RELEASE` (with a bundle holding it) | stops the memory API, removes its venv and installs again |
 | `LLM_*`, or the key's secret value | rewrites `olyvr.env` and restarts Olyvr (the memory process gets its model when it starts). An empty `LLM_BASE_URL` takes `OLYVR_MODEL_*` out of it |
 | `TLS_MODE`, `DOMAIN`, `ACME_EMAIL`, or the provided pair's secret | gets the certificate again and re-saves it through the local API, which restarts the gate |

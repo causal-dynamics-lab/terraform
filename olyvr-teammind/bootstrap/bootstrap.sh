@@ -209,6 +209,26 @@ wait_for() { # wait_for SECONDS "description" command...
     sleep 5
   done
 }
+# Olyvr copies and upgrades its database before it answers: the limit is on time without progress (its log lines can
+# stop for minutes while the copy grows). A crash loop isn't progress.
+upgrade_progress() {
+  journalctl -u olyvr -n 200 -o cat | grep OLYVR_MIGRATING | tail -n 1 || true
+  stat -c %s "$STATE"/olyvr.sqlite3.copying-*Z 2>/dev/null || true
+}
+olyvr_restarts() { systemctl show olyvr -p NRestarts --value; }
+wait_for_backend() {
+  local end=$((SECONDS + 300)) restarts last now
+  restarts=$(olyvr_restarts); last=$(upgrade_progress)
+  until api -o /dev/null "$API/api/health"; do
+    now=$(upgrade_progress)
+    if [ "$now" != "$last" ] && [ "$(olyvr_restarts)" = "$restarts" ]; then
+      echo "olyvr is upgrading its database"
+      last=$now; end=$((SECONDS + 300))
+    fi
+    [ $SECONDS -lt $end ] || { echo "timed out waiting for the backend" >&2; return 1; }
+    sleep 5
+  done
+}
 
 # ---------- 1. packages ----------
 step packages
@@ -416,7 +436,7 @@ systemctl enable -q olyvr
 if [ "${RESTART_OLYVR:-0}" = 1 ] || ! systemctl is-active -q olyvr; then
   systemctl restart olyvr
 fi
-wait_for 180 "the backend's /api/health" api -o /dev/null "$API/api/health"
+wait_for_backend
 
 # ---------- 5. TLS ----------
 step tls
@@ -477,7 +497,7 @@ if [ "${TLS_CHANGED:-0}" = 1 ]; then
   # at the same paths need a restart of Olyvr (which brings the memory server and the gate back by itself).
   echo "the certificate changed; restarting olyvr so the gate serves it"
   systemctl restart olyvr
-  wait_for 180 "the backend's /api/health" api -o /dev/null "$API/api/health"
+  wait_for_backend
 fi
 
 s=$(ms_get)
