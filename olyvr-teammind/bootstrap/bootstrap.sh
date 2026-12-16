@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# Sets up one TeamMind server on a bare Ubuntu 24.04 VM, or on an existing server (CLOUD=host): PostgreSQL 16 with pgvector, Olyvr headless (the public
-# AppImage of OLYVR_TRACK, or a staged bundle's: ARTIFACTS, below), the memory server on PostgreSQL behind its gate, TLS, the reader token, backups (encrypted sets to
-# BACKUP_TARGETS, olyvr-teammind/docs/teammind-backup-recovery.md).
-# Run by cloud-init as root with /etc/olyvr/bootstrap.env written first (olyvr-teammind/<cloud>), by
-# operator/teammind-host.sh, or by hand:
-#
+# Sets up one TeamMind server on a bare Ubuntu 24.04 VM, or on an existing server (CLOUD=host): PostgreSQL 16 with
+# pgvector, Olyvr headless, the memory server behind its gate, TLS, the reader token and backups.
+# Run by cloud-init as root with /etc/olyvr/bootstrap.env written first, by operator/teammind-host.sh, or by hand:
 #   sudo /opt/olyvr/bootstrap.sh
-#
-# Every step keeps a marker in /var/lib/olyvr/bootstrap/<step>.done holding a digest of the inputs it used, so a
-# rerun redoes only the steps whose inputs changed (olyvr-teammind/docs/teammind-terraform-setup.md, "Rerun"). Ends by
-# writing /var/lib/olyvr/teammind-ready (the URL inside) or /var/lib/olyvr/teammind-failed; the log is
-# /var/log/teammind-bootstrap.log.
+# Each step's marker in /var/lib/olyvr/bootstrap holds a digest of its inputs, so a rerun redoes only what changed
+# (olyvr-teammind/docs/teammind-terraform-setup.md, "Rerun"). Ends by writing teammind-ready or teammind-failed.
+# AWS caps user data, this file in it, at 16 KiB gzipped (CI checks): keep comments short.
 set -euo pipefail
 
 ENV_FILE=/etc/olyvr/bootstrap.env
@@ -35,8 +30,7 @@ API=http://127.0.0.1:$BACKEND_PORT
 
 exec > >(tee -a "$LOG") 2>&1
 echo "== teammind bootstrap $(date -u +%FT%TZ)"
-# The markers go first and the trap is set before anything can fail, the settings checks below included: a run that
-# stops early leaves the failed marker, never the previous run's ready one (wait-ready.sh reads them).
+# First, so a run that stops early leaves the failed marker, never the last run's ready one (wait-ready.sh).
 mkdir -p "$(dirname "$READY")"
 rm -f "$READY" "$FAILED"
 # shellcheck disable=SC2154  # rc is set inside the trap
@@ -45,14 +39,12 @@ trap 'rc=$?; if [ $rc -ne 0 ]; then echo "== bootstrap FAILED (exit $rc) near li
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 : "${CLOUD:?}" "${MEMORY_RELEASE:?}" "${TLS_MODE:?}" "${GATE_PORT:?}"
-# The model is optional: with no LLM_BASE_URL the server comes up without one (the memory API answers by keywords) and
-# someone signs in to a subscription, or saves an API key, in Olyvr's Settings afterwards. With one, LLM_MODEL is
-# needed too, and the bootstrap fails unless the memory API comes up with that model.
+# The model is optional: without one the memory API answers by keywords until someone sets it in Olyvr's Settings.
+# With one, the bootstrap fails unless the memory API comes up with it.
 LLM_BASE_URL="${LLM_BASE_URL:-}"; LLM_MODEL="${LLM_MODEL:-}"
 [ -z "$LLM_BASE_URL" ] || [ -n "$LLM_MODEL" ] || { echo "LLM_BASE_URL needs LLM_MODEL: the model id the endpoint lists" >&2; exit 1; }
-# Where Olyvr and the memory API come from: a staged bundle (ARTIFACTS, a folder made by operator/teammind-stage.sh,
-# pinned by the SHA-256 of its SHA256SUMS). OLYVR_TRACK (beta, stable) takes Olyvr from that track's public AppImage
-# instead, the newest at each run; memory API releases are for licensed Olyvrs only, so that stays in the bundle.
+# Olyvr and the memory API come from a staged bundle (ARTIFACTS, pinned by the SHA-256 of its SHA256SUMS). With
+# OLYVR_TRACK, Olyvr is that track's newest public AppImage instead.
 OLYVR_TRACK="${OLYVR_TRACK:-}"
 OLYVR_UPDATES_URL="${OLYVR_UPDATES_URL:-https://olyvr.ai/updates}"
 case $OLYVR_TRACK in
@@ -84,8 +76,7 @@ mkdir -p "$MARKS" /etc/olyvr "$TLS_DIR"
 chmod 710 /etc/olyvr
 
 # Root runs these scripts, so only root may change them, or the folders above them: whoever could would get root on
-# the next run. /opt/olyvr was olyvr's own (700) before; it is root's now, and the olyvr group may read it, so
-# olyvr.service still reaches app/ if this run stops before the users step sets it again.
+# the next run. The olyvr group may read /opt/olyvr, or olyvr.service couldn't reach app/.
 HERE=$(dirname "$(readlink -f "$0")")
 if [ -d "$OLYVR_HOME" ]; then
   if getent group olyvr >/dev/null; then chown root:olyvr "$OLYVR_HOME"; chmod 750 "$OLYVR_HOME"
@@ -109,9 +100,8 @@ is_done() { [ -f "$MARKS/$1.done" ] && [ "$(cat "$MARKS/$1.done")" = "$2" ]; }
 mark() { echo "$2" > "$MARKS/$1.done"; }
 step() { echo "-- $*"; }
 
-# A secret by name from the cloud's secret store, through the instance's identity (no CLI but aws). The identity's
-# role may still be propagating when cloud-init runs (Azure assigns it after the VM exists; every cloud's IAM is
-# eventually consistent), so a refusal is retried for up to ten minutes.
+# A secret by name from the cloud's secret store, through the instance's identity. Its role may still be propagating
+# when cloud-init runs, so a refusal is retried for up to ten minutes.
 read_secret() {
   local name=$1 value end=$((SECONDS + 600))
   [ "$CLOUD" != host ] || end=0   # a file: nothing to wait for
@@ -209,19 +199,17 @@ wait_for() { # wait_for SECONDS "description" command...
     sleep 5
   done
 }
-# Olyvr copies and upgrades its database before it answers: the limit is on time without progress (its log lines can
-# stop for minutes while the copy grows). A crash loop isn't progress.
-upgrade_progress() {
-  journalctl -u olyvr -n 200 -o cat | grep OLYVR_MIGRATING | tail -n 1 || true
-  stat -c %s "$STATE"/olyvr.sqlite3.copying-*Z 2>/dev/null || true
-}
+# Olyvr copies and upgrades its database before it answers, so the limit is on time without a write to it: log lines
+# can stop for minutes, and the write-ahead log is reused, its time moving but not its size. A crash loop writes too:
+# past two restarts, or two hours, writes no longer count.
+db_writes() { stat -c '%n %s %Y' "$STATE"/olyvr.sqlite3* 2>/dev/null || true; }
 olyvr_restarts() { systemctl show olyvr -p NRestarts --value; }
 wait_for_backend() {
-  local end=$((SECONDS + 300)) restarts last now
-  restarts=$(olyvr_restarts); last=$(upgrade_progress)
+  local end=$((SECONDS + 300)) cap=$((SECONDS + 7200)) first last now
+  first=$(olyvr_restarts); last=$(db_writes)
   until api -o /dev/null "$API/api/health"; do
-    now=$(upgrade_progress)
-    if [ "$now" != "$last" ] && [ "$(olyvr_restarts)" = "$restarts" ]; then
+    now=$(db_writes)
+    if [ "$now" != "$last" ] && [ $(($(olyvr_restarts) - first)) -le 2 ] && [ $SECONDS -lt $cap ]; then
       echo "olyvr is upgrading its database"
       last=$now; end=$((SECONDS + 300))
     fi
@@ -553,8 +541,7 @@ if [ -f "$c" ]; then install -m 755 "$c" /usr/local/bin/teammind-check; else ech
 
 # ---------- 9. backups ----------
 step backups
-# The backup and restore tools come from the bundle (its SHA256SUMS is the integrity check), not user data, which
-# AWS caps at 16 KiB.
+# The backup and restore tools come from the bundle, not user data: its size is capped.
 tools=$TOOLS
 for f in teammind-backup teammind-restore teammind-check-sftp; do
   [ -f "$tools/$f.sh" ] \
