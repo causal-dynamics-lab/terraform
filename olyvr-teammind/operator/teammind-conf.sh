@@ -59,10 +59,10 @@ elif [ "$CLOUD" != host ]; then
 fi
 BACKUP_ENV=${BACKUP_ENV:-$NAME}
 OLYVR_TRACK=${OLYVR_TRACK-beta}
-# The model. A line left out takes the default; an empty LLM_BASE_URL means no model at deploy (someone signs in to a
-# subscription, or saves an API key, in Olyvr's Settings afterwards), and an empty LLM_KEY_SECRET an endpoint without
-# a key.
-LLM_BASE_URL=${LLM_BASE_URL-https://llm-proxy.cielara-dev.net/t/shared/v1}
+# The model. LLM_BASE_URL has no default: empty or left out means no model at deploy (someone signs in to a
+# subscription, or saves an API key, in Olyvr's Settings afterwards). A left-out LLM_MODEL or LLM_KEY_SECRET line takes
+# its default; an empty LLM_KEY_SECRET means an endpoint without a key.
+LLM_BASE_URL=${LLM_BASE_URL-}
 LLM_MODEL=${LLM_MODEL-gpt-6-luna}
 LLM_KEY_SECRET=${LLM_KEY_SECRET-teammind-llm-key}
 if [ -z "$LLM_BASE_URL" ]; then LLM_MODEL=""; LLM_KEY_SECRET=""
