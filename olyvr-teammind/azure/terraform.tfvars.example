@@ -30,8 +30,8 @@ artifacts_resource_group = ""     # the bundle's storage account's resource grou
 olyvr_track              = "beta" # beta or stable; "" for the AppImage in the bundle
 
 # ---------- The model ----------
-llm_base_url   = "https://llm-proxy.cielara-dev.net/t/shared/v1"
-llm_model      = "gpt-6-luna"
+llm_base_url   = "" # your endpoint's base URL, such as https://<host>/v1; "" for no model at deploy
+llm_model      = "" # a model id the endpoint lists; needed with llm_base_url
 llm_key_secret = "teammind-llm-key" # a secret in key_vault holding the endpoint's API key; "" for none
 
 # ---------- TLS and DNS ----------
