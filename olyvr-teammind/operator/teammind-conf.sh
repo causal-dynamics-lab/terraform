@@ -59,11 +59,11 @@ elif [ "$CLOUD" != host ]; then
 fi
 BACKUP_ENV=${BACKUP_ENV:-$NAME}
 OLYVR_TRACK=${OLYVR_TRACK-beta}
-# The model. LLM_BASE_URL has no default: empty or left out means no model at deploy (someone signs in to a
-# subscription, or saves an API key, in Olyvr's Settings afterwards). A left-out LLM_MODEL or LLM_KEY_SECRET line takes
-# its default; an empty LLM_KEY_SECRET means an endpoint without a key.
-LLM_BASE_URL=${LLM_BASE_URL-}
-LLM_MODEL=${LLM_MODEL-gpt-6-luna}
+# The model. LLM_BASE_URL and LLM_MODEL have no default. The LLM_BASE_URL line is required: empty means no model at
+# deploy (someone signs in to a subscription, or saves an API key, in Olyvr's Settings afterwards). A left-out
+# LLM_KEY_SECRET line takes its default; an empty one means an endpoint without a key.
+[ -n "${LLM_BASE_URL+x}" ] || die "LLM_BASE_URL has no default: set it, or LLM_BASE_URL= (empty) for no model at deploy"
+LLM_MODEL=${LLM_MODEL-}
 LLM_KEY_SECRET=${LLM_KEY_SECRET-teammind-llm-key}
 if [ -z "$LLM_BASE_URL" ]; then LLM_MODEL=""; LLM_KEY_SECRET=""
 else [ -n "$LLM_MODEL" ] || die "LLM_BASE_URL needs LLM_MODEL: the model id the endpoint lists"; fi
