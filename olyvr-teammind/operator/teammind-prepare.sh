@@ -20,7 +20,9 @@ set -euo pipefail
 . "$(dirname "$0")/teammind-conf.sh"
 [ "$CLOUD" != host ] || die "CLOUD=host is an existing server: run operator/teammind-host.sh $1"
 
-need terraform age-keygen curl jq dig
+need terraform
+command -v age-keygen >/dev/null || die "age-keygen is not installed: see https://age-encryption.org/ for installation instructions"
+need curl jq dig
 # GitHub only to download a release run's artifacts: the memory release's, unless MEMORY_ARCHIVE or ARTIFACTS is set,
 # and Olyvr's (OLYVR_RUN) when OLYVR_TRACK is empty, unless ARTIFACTS is set.
 need_gh=0; gh_for=""
