@@ -23,7 +23,7 @@ jobs:
       - name: Shared files are the same in every server root
         run: |
           cd olyvr-teammind
-          for f in variables.tf common.tf outputs.tf; do
+          for f in variables.tf common.tf outputs.tf age.tf; do
             cmp gcp/$f aws/$f && cmp gcp/$f azure/$f || { echo "$f differs between the roots"; exit 1; }
           done
       - name: terraform fmt

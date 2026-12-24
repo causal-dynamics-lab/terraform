@@ -179,6 +179,11 @@ run one server's apply at a time.
 
 ## Before the first apply
 
+Install [age](https://age-encryption.org/) on the machine that runs Terraform: every root here (`gcp`, `aws`,
+`azure`, their `backups` and `monitoring`) stops a `plan` or `apply` when `age-keygen` isn't on the `PATH`. The check
+runs through `sh`, so on Windows run Terraform from WSL. In a root initialised before this check, run
+`terraform init` again, with the same `-backend-config`.
+
 1. **The backup bucket**, once per environment: `cd <cloud>/backups && terraform apply`. It has versioning,
    90-day retention and `prevent_destroy`, in its own root so the server's `destroy` never touches it.
 2. **Secrets, in the cloud's secret store** (Secret Manager, Secrets Manager, Key Vault in RBAC mode).
