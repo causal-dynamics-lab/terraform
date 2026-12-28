@@ -145,7 +145,14 @@ else
   # ---------- 4. the bundle ----------
   say "The bundle"
   record=$HERE/host/$NAME.bundle   # what the last staging printed, and from which runs
-  if [ -n "${ARTIFACTS:-}" ]; then
+  if [ -n "${TEAMMIND_LOCAL_BUNDLE:-}" ]; then
+    [ "$ON_SERVER" = 1 ] || die "a local installer bundle must be installed on the server itself"
+    [[ -d $TEAMMIND_LOCAL_BUNDLE && -z $OLYVR_TRACK && -n ${ARTIFACTS:-} ]] \
+      || die "the installer needs a local bundle and a pinned Olyvr build"
+    [[ $ARTIFACTS =~ ^/opt/olyvr/staged/installer-[a-f0-9]{64}$ ]] \
+      || die "the installer bundle has an invalid staging path"
+    local_bundle=$TEAMMIND_LOCAL_BUNDLE
+  elif [ -n "${ARTIFACTS:-}" ]; then
     [[ $ARTIFACTS == https://* && -n ${ARTIFACTS_SHA256:-} && -n ${MEMORY_RELEASE:-} ]] \
       || die "ARTIFACTS on a host is an https:// folder, with ARTIFACTS_SHA256 and MEMORY_RELEASE"
     local_bundle=""

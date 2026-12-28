@@ -40,6 +40,7 @@ else
   known=$ROOT/.terraform/teammind-known-hosts
   ssh_opts=(-i "$SSH_PRIVATE_KEY_FILE" -o BatchMode=yes -o ConnectTimeout=15)
 fi
+access_user=${TEAMMIND_SSH_USER:-$SSH_USER}
 if [ "$ON_SERVER" = 1 ]; then :
 elif [ -s "$known" ]; then ssh_opts+=(-o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes)
 else ssh_opts+=(-o StrictHostKeyChecking=accept-new); fi
@@ -67,7 +68,7 @@ if [ "$BROWSER_SESSION" = 1 ]; then
   on_vm 'sudo install -d /etc/systemd/system/olyvr.service.d
     printf "[Service]\nEnvironment=OLYVR_BROWSER_SESSION=1\n" | sudo tee /etc/systemd/system/olyvr.service.d/browser.conf >/dev/null
     sudo systemctl daemon-reload && sudo systemctl restart olyvr'
-  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 $SSH_USER@$target   then http://127.0.0.1:9420/"
+  echo "on. Open it with: ssh -N -L 9420:127.0.0.1:9420 $access_user@$target   then http://127.0.0.1:9420/"
 fi
 
 say "teammind-check on the VM"
@@ -92,7 +93,7 @@ cat <<EOF
 Server:   $NAME ($ip)
 Address:  $url
 Token:    $token_file   (put it in a 1Password item with the address, and share that with the team)
-Logs:     ssh $SSH_USER@$target sudo tail -f /var/log/teammind-bootstrap.log
+Logs:     ssh $access_user@$target sudo tail -f /var/log/teammind-bootstrap.log
 
 Next: add the team's data sources in the server's Olyvr (runbook, step 7)$([ "$BROWSER_SESSION" = 1 ] || echo "; set BROWSER_SESSION=1 and rerun this to open it in a browser").
 EOF
