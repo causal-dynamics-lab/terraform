@@ -92,6 +92,12 @@ if [ "$CLOUD" = azure ]; then
     done
     die "your login still can't use ${scope##*/}: it needs $role there; rerun once it has"
   }
+  # Make container $2 in account $1 and list it. Creating one is a management action that Owner and Contributor have
+  # without any blob data role; listing blobs (what terraform init does first) takes the data role.
+  use_container() {
+    az storage container create --account-name "$1" -n "$2" --auth-mode login "${@:3}" \
+      && az storage blob list --account-name "$1" -c "$2" --auth-mode login --num-results 1 "${@:3}"
+  }
   # A private storage account and a container in it, read and written with your login. $4=versioned
   storage_account() {
     if az storage account show -n "$1" -g "$2" >/dev/null 2>&1; then echo "storage account $1 exists"
@@ -106,7 +112,7 @@ if [ "$CLOUD" = azure ]; then
         --enable-versioning true -o none
     fi
     with_role "Storage Blob Data Contributor" "$(az storage account show -n "$1" -g "$2" --query id -o tsv)" \
-      az storage container create -n "$3" --account-name "$1" --auth-mode login
+      use_container "$1" "$3"
   }
 fi
 
