@@ -95,7 +95,7 @@ if [ -n "$appimage" ]; then
 fi
 cp "$memory" "$out/reasonara-memory.tar.gz"
 tar -czf "$out/teammind-tools.tar.gz" -C "$bootstrap" teammind-backup.sh teammind-restore.sh teammind-check-sftp.sh teammind-check.sh \
-  teammind-monitoring.sh
+  teammind-monitoring.sh teammind-sandbox.sh
 cat > "$out/BUNDLE" <<EOF
 olyvr_version=$version
 olyvr_track=$track

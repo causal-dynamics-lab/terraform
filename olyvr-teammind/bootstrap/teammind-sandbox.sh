@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# What Olyvr's sandbox needs on a server without /dev/kvm: Node (a desktop Olyvr brings its own), bubblewrap, socat,
+# ripgrep, and leave for bubblewrap to make user namespaces, which Ubuntu 24.04's AppArmor refuses. Run as root:
+#
+#   teammind-sandbox install   sets it up and restarts Olyvr if its settings changed (bootstrap.sh runs this)
+#   teammind-sandbox check     runs one command in the sandbox as the olyvr user; exit 1 with the reason if it can't
+set -euo pipefail
+NODE_VERSION=26.15.1
+NODE_SHA256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+NODE_HOME=/opt/olyvr/node   # not /usr/local: an existing server may have a Node of its own
+SRT=/opt/olyvr/app/workspace/rebuild/resources/srt/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js
+PROFILE=/etc/apparmor.d/olyvr-bwrap
+DROPIN=/etc/systemd/system/olyvr.service.d/sandbox.conf
+
+main() {
+  [ "$(id -u)" = 0 ] || { echo "teammind-sandbox runs as root" >&2; exit 1; }
+  case ${1:-} in
+    install) setup ;;
+    check) check ;;
+    *) echo "usage: teammind-sandbox install|check" >&2; exit 2 ;;
+  esac
+}
+
+setup() {
+  [ -f "$SRT" ] || { echo "this Olyvr has no sandbox for servers: nothing to set up"; return; }
+  install_packages
+  install_node
+  probe >/dev/null 2>&1 || allow_bwrap
+  use_node   # even when the check fails: Olyvr then says why
+  check
+}
+
+check() {
+  local said
+  [ -f "$SRT" ] || { echo "this Olyvr has no sandbox for servers" >&2; return 1; }
+  [ -x "$NODE_HOME/bin/node" ] || { echo "Node isn't installed: sudo teammind-sandbox install" >&2; return 1; }
+  said=$(probe 2>&1) || { echo "the sandbox can't run a command: $(printf '%s' "$said" | tail -n 3 | tr '\n' ' ')" >&2; return 1; }
+  echo "the sandbox can run commands"
+}
+
+install_packages() {
+  local missing=() pair
+  for pair in bwrap:bubblewrap socat:socat rg:ripgrep python3:python3 xz:xz-utils; do
+    command -v "${pair%:*}" >/dev/null || missing+=("${pair#*:}")
+  done
+  [ ${#missing[@]} -gt 0 ] || return 0
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q
+  apt-get install -y -q "${missing[@]}"
+}
+
+install_node() {
+  local tmp asset=node-v$NODE_VERSION-linux-x64
+  [ "$("$NODE_HOME/bin/node" --version 2>/dev/null)" != "v$NODE_VERSION" ] || return 0
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$asset.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$asset.tar.xz"
+  echo "$NODE_SHA256  $tmp/$asset.tar.xz" | sha256sum -c --quiet
+  tar -xJf "$tmp/$asset.tar.xz" -C "$tmp" --no-same-owner
+  install -D -m 755 "$tmp/$asset/bin/node" "$NODE_HOME/bin/node"
+  install -m 644 "$tmp/$asset/LICENSE" "$NODE_HOME/LICENSE"
+  rm -rf "$tmp"
+}
+
+# Only when the probe fails, and never over a profile the server already has for bwrap.
+allow_bwrap() {
+  local theirs
+  theirs=$(grep -rlsE '^[[:space:]]*(profile[[:space:]][^#{]*)?/usr/bin/bwrap[^{]*\{' /etc/apparmor.d | grep -vxF "$PROFILE" | head -n1 || true)
+  [ -z "$theirs" ] || { echo "$theirs is this server's own AppArmor profile for bwrap: it must allow userns" >&2; return 0; }
+  [ -d /sys/kernel/security/apparmor ] || return 0
+  cat > "$PROFILE" <<'PROFILE_TEXT'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile olyvr-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+PROFILE_TEXT
+  apparmor_parser -r "$PROFILE"
+}
+
+# The sandbox itself, as Olyvr runs it, so a missing right shows here and not in a chat.
+probe() {
+  local tmp rc=0
+  tmp=$(mktemp -d)
+  printf '%s' '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > "$tmp/srt.json"
+  chown -R olyvr:olyvr "$tmp"
+  (cd "$tmp" && timeout 30 runuser -u olyvr -- env -i HOME="$tmp" TMPDIR="$tmp" PATH=/usr/local/bin:/usr/bin:/bin \
+    "$NODE_HOME/bin/node" "$SRT" --settings "$tmp/srt.json" -- /bin/true) || rc=$?
+  rm -rf "$tmp"
+  return $rc
+}
+
+use_node() {
+  local want
+  want=$(printf '[Service]\nEnvironment=OLYVR_NODE=%s/bin/node' "$NODE_HOME")
+  [ "$(cat "$DROPIN" 2>/dev/null)" != "$want" ] || return 0
+  install -d "$(dirname "$DROPIN")"
+  printf '%s\n' "$want" > "$DROPIN"
+  systemctl daemon-reload
+  ! systemctl is-active -q olyvr || systemctl restart olyvr
+}
+
+main "$@"
