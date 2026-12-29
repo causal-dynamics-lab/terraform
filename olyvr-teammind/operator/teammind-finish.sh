@@ -93,7 +93,7 @@ cat <<EOF
 Server:   $NAME ($ip)
 Address:  $url
 Token:    $token_file   (put it in a 1Password item with the address, and share that with the team)
-Logs:     ssh $access_user@$target sudo tail -f /var/log/teammind-bootstrap.log
+Logs:     ssh -t $access_user@$target sudo tail -f /var/log/teammind-bootstrap.log
 
 Next: add the team's data sources in the server's Olyvr (runbook, step 7)$([ "$BROWSER_SESSION" = 1 ] || echo "; set BROWSER_SESSION=1 and rerun this to open it in a browser").
 EOF
