@@ -7,7 +7,7 @@
 set -euo pipefail
 NODE_VERSION=26.15.1
 NODE_SHA256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
-NODE_HOME=/opt/olyvr/node   # not /usr/local: an existing server may have a Node of its own
+NODE_HOME=/usr/local/lib/olyvr-node   # root runs it, and on older servers /opt/olyvr is the olyvr user's
 SRT=/opt/olyvr/app/workspace/rebuild/resources/srt/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js
 PROFILE=/etc/apparmor.d/olyvr-bwrap
 DROPIN=/etc/systemd/system/olyvr.service.d/sandbox.conf
