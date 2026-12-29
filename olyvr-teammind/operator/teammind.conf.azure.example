@@ -45,15 +45,11 @@ BUNDLE_STORAGE_ACCOUNT=            # the bundle, never the backup account (it ex
 BUNDLE_RESOURCE_GROUP=             # also the account ARTIFACTS is in, when you set ARTIFACTS
 BUNDLE_BUCKET=teammind             # the bundle container
 
-# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the
-# archive file Cielara sent you when you have no access to that repository
-MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
-                                   # and on reruns the run staged then. For a newer release: set it, or delete
-                                   # <name>.bundle.tfvars
-MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
-                                   # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
-OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
-OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
+# The memory engine: it comes from the TeamMind download in your Olyvr account (olyvr.ai/account, needs TeamMind
+# access), for example ~/Downloads/olyvr-teammind-1.0.0-linux-x86_64.tar.gz. Empty on a rerun keeps the bundle staged
+# before.
+TEAMMIND_INSTALLER=
+OLYVR_TRACK=beta                   # beta, stable, or "" for the AppImage in the installer (or in ARTIFACTS)
 
 # A bundle already staged (teammind-stage.sh printed these three), instead of staging one: for example the bundle
 # another server runs, so a backup from it restores here (teammind-restore refuses a set made by another Olyvr
@@ -76,7 +72,6 @@ TLS_MODE=letsencrypt
 DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
 ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
 DNS_ZONE=                          # an Azure DNS zone (its name, such as olyvr.ai); empty when DNS lives elsewhere
-                                   # (xfabric-sec/dns)
 DNS_ZONE_RESOURCE_GROUP=           # required with DNS_ZONE: its resource group
 TLS_SECRET=                        # only with provided: a secret in KEY_VAULT holding the PEM key, then the chain
 

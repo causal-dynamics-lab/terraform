@@ -10,7 +10,7 @@
 #
 # From Windows: operator\teammind-host.ps1 reads this same file (powershell -ExecutionPolicy Bypass -File
 # operator\teammind-host.ps1 host\teammind.conf). Paths may be Windows ones (C:\Users\you\key.txt, in quotes when they hold
-# spaces); MEMORY_ARCHIVE is required there (no GitHub on Windows); HOST=local is what it writes for the run on the
+# spaces); TEAMMIND_INSTALLER or ARTIFACTS is required there; HOST=local is what it writes for the run on the
 # server itself, never set it here.
 #
 # What the server needs: Ubuntu 24.04 on x86_64, a full VM (KVM; not an OpenVZ or LXC container), 4 GB of memory
@@ -33,15 +33,12 @@ TRUST_FIRST_CONTACT=0              # 0: the server's host key must be in host/.k
 PUBLIC_IP=                         # default: HOST's address. Required when HOST reaches it by a private address
                                    # (a VPN, an internal network): readers and the DNS record need the public one
 
-# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the archive
-# file Cielara sent you. Staged on this machine into host/bundles/ and copied to the server.
-MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
-                                   # and on reruns the run staged then. For a newer release: set it, or delete
-                                   # host/<name>.bundle
-MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
-                                   # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
-OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
-OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
+# The memory engine: it comes from the TeamMind download in your Olyvr account (olyvr.ai/account, needs TeamMind
+# access), for example ~/Downloads/olyvr-teammind-1.0.0-linux-x86_64.tar.gz. Empty on a rerun keeps the bundle staged
+# before.
+# Staged on this machine into host/bundles/ and copied to the server.
+TEAMMIND_INSTALLER=
+OLYVR_TRACK=beta                   # beta, stable, or "" for the AppImage in the installer (or in ARTIFACTS)
 
 # The model: an OpenAI-compatible endpoint and a model id it lists. Optional: LLM_BASE_URL= (empty) deploys with no
 # model and no key, and someone signs in to a subscription (or saves an API key) in Olyvr's Settings afterwards, then

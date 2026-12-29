@@ -1,9 +1,8 @@
 name: release
 
 # Cuts an alpha/beta/stable release without ever committing to a branch:
-# validates every module, runs core's script<->module parity test, stamps the
-# semver into the prepare modules on a detached commit, tags that commit, and
-# publishes the GitHub release. Branches always carry 0.0.0-dev; only tags
+# validates every module, stamps the semver into the prepare modules on a
+# detached commit, tags that commit, and publishes the GitHub release. Branches always carry 0.0.0-dev; only tags
 # carry a stamped tree. Alphas are cut from any commit on the release branch;
 # beta/stable are promoted from an existing alpha/beta tag (see RELEASING.md).
 
@@ -27,11 +26,6 @@ on:
         type: string
         required: false
         default: ''
-      core_ref:
-        description: xfabric-sec/core ref to run the parity test against
-        type: string
-        required: false
-        default: main
       modules:
         description: "alpha: which modules to publish — 'all' or a CSV of prepare-gke, prepare-gcp, prepare-eks, prepare-aks, network-aws, network-azure, network-gcp. beta/stable ignore this and inherit the source release's set."
         type: string
@@ -76,15 +70,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check out core (parity test + semver validator)
-        uses: actions/checkout@v4
-        with:
-          repository: xfabric-sec/core
-          ref: ${{ inputs.core_ref }}
-          token: ${{ secrets.TERRAFORM_RELEASE_CORE_READ_TOKEN }}
-          path: core
-          fetch-depth: 1
-
       - name: Compute the release version
         run: |
           base="${BASE#v}"
@@ -108,7 +93,6 @@ jobs:
               awk -F. '{print $NF}' | sort -n | tail -1)
             version="v$base-$CHANNEL.$(( ${last:-0} + 1 ))"
           fi
-          bash core/.github/scripts/validate-semver.sh "$version" "version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "Releasing $version"
 
@@ -220,15 +204,6 @@ jobs:
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" validate
           done
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache-dependency-path: core/go.sum
-
-      - name: Parity gate (script <-> module drift fails the release)
-        working-directory: core
-        run: CIELARA_TF_MODULES_DIR="$GITHUB_WORKSPACE" go test -run TestPrepareModuleParity ./license/api/
 
       - name: Commit detached, tag, push the tag only
         run: |

@@ -7,8 +7,8 @@
 locals {
   jwt_rg_name = "cielara-jwt-${var.cielara_client_id}"
   # Must stay identical to azurerm_user_assigned_identity.jwt_signer.name below;
-  # the probe needs a plan-time constant, the resource keeps the literal that
-  # core's parity test pins.
+  # the probe needs a plan-time constant, the resource keeps a literal, which
+  # the script parity check reads.
   jwt_identity   = "cielara-jwt-signer"
   jwt_vault_name = "cielarajwt${substr(sha1(var.cielara_client_id), 0, 12)}"
 }

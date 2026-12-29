@@ -1,15 +1,13 @@
 # Plan: backup and recovery for a TeamMind server
 
-> Written while this lived in the Olyvr repository as `infra/teammind/`; it is now `olyvr-teammind/` in this one.
-> Source mode (the VM fetching commits with a GitHub token) has since been removed: a server installs only from a
-> staged bundle. Paths and details below are as they were.
+> Source mode (the VM fetching source with a token) has since been removed: a server installs only from a
+> staged bundle. Details below are as they were when the plan was approved.
 
-**Status:** Approved 2026-10-30; Phases 1 and 2 implemented in `infra/teammind/` (see "Changes during implementation" at the end).
+**Status:** Approved 2026-10-30; Phases 1 and 2 implemented in `olyvr-teammind/` (see "Changes during implementation" at the end).
 Since then, sets have been pushed through each server's own identity on real applies: to S3 on AWS (2026-10-30, checked
 by a scratch restore) and to GCS on Google Cloud (2026-11-20). A full restore of an encrypted set and `--sanitize`
 have still only run in a container.
-**Related:** `teammind-terraform-setup.md` (the server and today's nightly dump),
-`infra/teammind/README.md` ("Backups", "Restore"), `rebuild/docs/server-mode.md` (what the host keeps).
+**Related:** `../README.md` ("Backups", "Restore").
 
 A TeamMind server runs on one VM: PostgreSQL with the team's memory, and Olyvr headless with the memory
 server and its gate. This plan makes its backups complete, encrypted, signed, and sent wherever the operator
@@ -35,7 +33,7 @@ every way of losing the server a tested procedure with a known recovery time.
 | No check that a dump restores | A truncated or broken dump is discovered during the outage |
 | A failed restore leaves the server down | `teammind-restore` keeps the old database but never swaps it back when the memory server doesn't come up |
 | RPO is 24 hours, fixed | A day of ingests lost, whatever the team's write rate |
-| The hand-built dogfood VM (`olyvr-memory`) is outside `infra/teammind/` | It gets none of this unless installed by hand |
+| The hand-built dogfood VM (`olyvr-memory`) is outside `olyvr-teammind/` | It gets none of this unless installed by hand |
 
 ## What one backup holds
 
@@ -185,7 +183,7 @@ What this asks of rclone, in the remote section and the push:
   overwrite. Each set has a fresh name, so the next run is unaffected; the destination's retention job clears it.
 
 **Verified on the destination's version, not assumed.** Before a destination is used, and again after an
-OpenSSH upgrade there, `infra/teammind/pull/check-sftp-target.sh <remote>` runs from the VM against it and
+OpenSSH upgrade there, `olyvr-teammind/pull/check-sftp-target.sh <remote>` runs from the VM against it and
 records `ssh -V` of the far side (from its operator) with the result. It must show: a new file created and
 written (size matches), and a read, a listing, a delete, a rename, a mkdir and an overwrite of that file each
 refused. A destination that allows any of the last six is not used.
@@ -194,7 +192,7 @@ rsync to `rrsync` was the alternative; it would need a second transfer tool besi
 separate measures against delete and overwrite, so SFTP it is.
 
 **A PC pulls.** A laptop has no fixed address and isn't reachable from the VM, and the VM should hold no
-credential for a person's machine. `infra/teammind/pull/teammind-pull.sh` (PowerShell twin for Windows) runs
+credential for a person's machine. `olyvr-teammind/pull/teammind-pull.sh` (PowerShell twin for Windows) runs
 on the PC from cron, launchd or Task Scheduler and fetches new sets with `rsync` over ssh. Its key sits in the
 VM's `authorized_keys` as `command="rrsync -ro /var/backups/teammind",restrict` (`pull_ssh_public_key`): it can
 read the encrypted sets and nothing else, not even a shell. The PC must be in `admin_cidrs` or on the VPN. It
@@ -402,7 +400,7 @@ Third review:
 - **Scope of the first PR: Phases 1 and 2**, and the Terraform variables they need. `backup_retention_mode`,
   `snapshot_schedule` and `restore_from` (Phase 3) change the durable bucket roots and want a real apply per cloud, so
   they come in their own PR. Until then the `<cloud>/backups/` buckets keep versioning and the 90-day lifecycle only.
-- **The operator tools live in `infra/teammind/operator/`** (`teammind-unpack.py`, `teammind-pull.sh`), and the SFTP
+- **The operator tools live in `olyvr-teammind/operator/`** (`teammind-unpack.py`, `teammind-pull.sh`), and the SFTP
   check is `bootstrap/teammind-check-sftp.sh`, installed on the server as `teammind-check-sftp`, since it runs there.
   No PowerShell twin of the pull: Windows runs `teammind-pull.sh` in WSL (rsync isn't native to Windows).
 - **`teammind-backup`, `teammind-restore` and `teammind-check-sftp` are installed from the checkout**, not user data:

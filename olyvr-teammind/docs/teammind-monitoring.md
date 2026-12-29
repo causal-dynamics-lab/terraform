@@ -2,8 +2,7 @@
 
 **Status:** Approved 2026-11-18; merged in causal-dynamics-lab/terraform#66 (2026-11-18). Not yet applied to a
 Grafana stack or a server.
-**Related:** `../README.md` ("Monitoring"), `teammind-backup-recovery.md` ("Health and readiness"),
-`teammind-terraform-setup.md`.
+**Related:** `../README.md` ("Monitoring"), `teammind-backup-recovery.md` ("Health and readiness").
 
 A TeamMind server is one VM: PostgreSQL, Olyvr headless, the memory API and its gate. Today nobody hears about
 it going down until a reader does. This plan sends the VM's telemetry and logs to Grafana Cloud, checks the gate

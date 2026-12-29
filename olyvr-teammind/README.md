@@ -8,9 +8,6 @@ reports ready and fails, with the bootstrap log's tail, when it doesn't.
 An Ubuntu 24.04 server that already exists (DigitalOcean, Hostinger, Hetzner, an office machine) gets the same setup
 without Terraform: "An existing server" below.
 
-Plan and decisions: [docs/teammind-terraform-setup.md](docs/teammind-terraform-setup.md) (written while this lived in
-the Olyvr repository; source mode, which it describes, is gone: a server installs only from a bundle).
-
 ```
 olyvr-teammind/
 ├─ bootstrap/            the in-VM setup, shared by the three clouds
@@ -64,15 +61,15 @@ server's group never takes the backups. Storage account and
 vault names are global: the defaults derive them from `NAME`.
 
 `teammind-prepare.sh` checks your tools and cloud login (`gcloud auth login` plus `gcloud auth application-default
-login`, `aws sso login` with `AWS_PROFILE`, or `az login`; and `gh auth login`, except with `MEMORY_ARCHIVE`), turns on the
+login`, `aws sso login` with `AWS_PROFILE`, or `az login`), turns on the
 Google Cloud APIs, makes the state and bundle buckets, writes `<name>.backend.tfvars` for the server and the backups
 root, applies the backups root, makes your age key and the break-glass key (move that one offline), stages the bundle
-from `MEMORY_RUN` (or from `MEMORY_ARCHIVE`, an archive file sent to someone without access to xfabric-sec/olyvr), stores the
+from `TEAMMIND_INSTALLER` ("The bundle", below), stores the
 model key (it asks for it when the secret is missing; not with an empty `LLM_BASE_URL` or `LLM_KEY_SECRET`) and checks
 the endpoint lists the model, writes
 `<name>.tfvars`, and runs `terraform init`. With `letsencrypt` and DNS elsewhere, it creates the server's address
 first and prints the A record to add before the apply. Rerun it after changing the settings file; it skips what
-exists and restages only when the runs change.
+exists and restages only when the installer changes.
 
 `teammind-finish.sh` adds the server's backup signing key to `~/.config/teammind/allowed_signers`, saves the reader
 token to `~/.config/teammind/<name>.token` (mode 600), runs `teammind-check` on the VM and the gate check from your
@@ -80,6 +77,12 @@ machine, and with `BROWSER_SESSION=1` turns on browser access to the server's Ol
 
 ## An existing server
 
+The simplest way needs no checkout of this repository. Download TeamMind from your account at
+[olyvr.ai/account](https://olyvr.ai/account/#teammind) (your account needs TeamMind access), compare the file's
+SHA-256 with the one shown there, extract it on the server and run `sudo ./install.sh`. The download holds Olyvr, the
+memory API and these bootstrap scripts, so there is nothing else to fetch or set.
+
+To drive the setup from your own machine instead, with your own settings, use the scripts here.
 A server someone already has, an Ubuntu 24.04 VM at DigitalOcean, Hostinger, Hetzner or in an office, gets the
 same bootstrap with `CLOUD=host`. Nothing is created: the server, its address, its DNS record and its firewall stay
 its owner's. From your machine:
@@ -138,7 +141,7 @@ and the files they name to `~/.teammind/<name>/` (mode 700). There it runs `team
 same steps, without ssh, staging the bundle straight into `/opt/olyvr/staged` (only the current one is kept). Finally
 it brings the reader token and the signing key back to `%USERPROFILE%\.config\teammind\` and deletes the secret files
 and the archive from the server. It checks the gate from Windows too, as readers reach it, while the server checks
-its own through 127.0.0.1. The memory engine comes from `MEMORY_ARCHIVE`, since there's no GitHub on Windows.
+its own through 127.0.0.1. The memory engine comes from `TEAMMIND_INSTALLER`.
 `.gitattributes` keeps the scripts' line endings Unix in a Windows checkout, and the script refuses CRLF ones.
 
 There is no destroy. To give the server back as it was: `systemctl disable --now olyvr`, remove `olyvr.service`,
@@ -220,25 +223,26 @@ the update service's feed (`https://olyvr.ai/updates/feed/<track>/latest-linux.y
 feed gives. `stable` follows stable releases. Every rerun of the bootstrap reads the feed again, so a rerun (or a
 replaced VM) moves to the track's newest release; `teammind-check` and the end of the bootstrap log print the version
 installed. Set `olyvr_track = ""` to pin Olyvr to the AppImage in the bundle instead. Dev builds aren't offered: the
-update service hands them only to the Olyvr team's licences.
+update service doesn't hand them to a server.
 
 The memory API and the backup tools come from the bundle either way: the update service hands memory API releases to
 licensed Olyvrs only, and the server runs without a licence. With `olyvr_track` set, a bundle without Olyvr is
-enough: `teammind-stage.sh --memory-run <id> <dest>` (no `--olyvr-run` or `--appimage`) stages one under
+enough: `teammind-stage.sh --installer <file> <dest>` (no `--with-olyvr`) stages one under
 `<dest>/memory-<tag>/`.
 
 ### The bundle
 
-The VM installs built files: Olyvr's Linux AppImage (the
-`olyvr-linux` artifact of a **Release** run, `release.yml`) and the `linux-x86_64` archive of a
-**Memory API release** run (`memory-release.yml`) for the tag `memory_release` names. Stage them with
-`operator/teammind-stage.sh` from the two run IDs (or `--appimage` and `--memory` files, with `--track`). It reads
-the build's track from the run, adds the backup tools from this folder and a `BUNDLE` file saying what went in,
-writes `SHA256SUMS`, uploads `<dest>/<track>-<version>/` and prints the variables:
+The VM installs built files: Olyvr's Linux AppImage and the memory API's `linux-x86_64` archive, for the tag
+`memory_release` names. Both are in the TeamMind download from your account at
+[olyvr.ai/account](https://olyvr.ai/account/#teammind) (`olyvr-teammind-<version>-linux-x86_64.tar.gz`; your account
+needs TeamMind access). `teammind-prepare.sh` and `teammind-host.sh` stage from it when `TEAMMIND_INSTALLER` names it.
+To stage by hand, give it to `operator/teammind-stage.sh`: it checks what it takes against the download's
+`SHA256SUMS`, adds the backup tools from this folder and a `BUNDLE` file saying what went in, writes `SHA256SUMS`,
+uploads `<dest>/<track>-<version>/` (or `<dest>/memory-<tag>/` without Olyvr) and prints the variables:
 
 ```bash
-olyvr-teammind/operator/teammind-stage.sh --olyvr-run <id> --memory-run <id> s3://<bucket>/teammind
-# artifacts        = "s3://<bucket>/teammind/dev-0.1.6-dev.3.…"
+olyvr-teammind/operator/teammind-stage.sh --installer <file> --with-olyvr s3://<bucket>/teammind
+# artifacts        = "s3://<bucket>/teammind/beta-<version>"
 # artifacts_sha256 = "<SHA-256 of its SHA256SUMS>"
 # memory_release   = "v0.4.0-beta.35"
 ```
@@ -256,13 +260,11 @@ for your `az login`). Elsewhere use a public `https://` URL. Each root accepts o
 bucket (storage account) of its own, not the backup bucket: that one expires objects after 90 days, and a rerun or a
 replaced VM reads the bundle again.
 
-**Switching builds** (a dev build to a beta, say): run **Release** with that track and stage its run
-under the same `<dest>`. On the VM, set the printed `ARTIFACTS` and `ARTIFACTS_SHA256` in
+**Switching builds**: stage the other build under the same `<dest>`. On the VM, set the printed `ARTIFACTS` and `ARTIFACTS_SHA256` in
 `/etc/olyvr/bootstrap.env` and run `sudo /opt/olyvr/bootstrap.sh`: Olyvr and the memory API are replaced, the
 database and the tokens stay. Put the same values in `terraform.tfvars` too, so a replaced VM gets that bundle
 (on AWS the VM may read any bundle under `<dest>`; on AWS and Azure a changed user data is ignored rather than
-restarting or replacing the VM; on Google Cloud it updates the metadata in place, which a running VM doesn't reread). Or `terraform apply -replace=<the vm resource>` for a fresh VM on it. A dev build talks to the dev services
-(dev.olyvr.ai), beta and stable to production's.
+restarting or replacing the VM; on Google Cloud it updates the metadata in place, which a running VM doesn't reread). Or `terraform apply -replace=<the vm resource>` for a fresh VM on it.
 
 ## Apply
 

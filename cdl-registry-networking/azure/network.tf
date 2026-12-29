@@ -114,7 +114,7 @@ resource "azurerm_subnet" "postgres" {
 }
 
 # Delegated subnet for AKS API Server VNet Integration (Cielara data-plane
-# apiserver_vnet_integration, plan 0064). The Cielara Enterprise cluster
+# apiserver_vnet_integration). The Cielara Enterprise cluster
 # projects its API server endpoint into this subnet behind an internal load
 # balancer, so node<->apiserver traffic stays on your private network. The
 # delegation grants AKS permission to inject the API server pods + ILB; the

@@ -30,15 +30,11 @@ STATE_BUCKET=
 BACKUP_BUCKET=
 BUNDLE_BUCKET=
 
-# The memory engine: a Memory API release run in xfabric-sec/olyvr (Actions → Memory API release), or the
-# archive file Cielara sent you when you have no access to that repository
-MEMORY_RUN=                        # a run id. Empty: the newest run whose archive hasn't expired (14 days),
-                                   # and on reruns the run staged then. For a newer release: set it, or delete
-                                   # <name>.bundle.tfvars
-MEMORY_ARCHIVE=                    # instead of MEMORY_RUN: the file's path, for example
-                                   # ~/Downloads/reasonara-memory-v0.4.2-linux-x86_64.tar.gz (no GitHub needed)
-OLYVR_TRACK=beta                   # beta, stable, or "" for an AppImage in the bundle (then also OLYVR_RUN)
-OLYVR_RUN=                         # a Release run id; only with OLYVR_TRACK=""
+# The memory engine: it comes from the TeamMind download in your Olyvr account (olyvr.ai/account, needs TeamMind
+# access), for example ~/Downloads/olyvr-teammind-1.0.0-linux-x86_64.tar.gz. Empty on a rerun keeps the bundle staged
+# before.
+TEAMMIND_INSTALLER=
+OLYVR_TRACK=beta                   # beta, stable, or "" for the AppImage in the installer (or in ARTIFACTS)
 
 # The model: an OpenAI-compatible endpoint and a model id it lists. Optional: LLM_BASE_URL= (empty) deploys with no
 # model and no key, and someone signs in to a subscription (or saves an API key) in Olyvr's Settings afterwards, then
@@ -54,7 +50,7 @@ TLS_MODE=letsencrypt
 DOMAIN=                            # required with letsencrypt: for example teammind.olyvr.ai
 ACME_EMAIL=                        # required with letsencrypt: Let's Encrypt's expiry notices go here
 DNS_ZONE=                          # a Route 53 hosted zone in this account (its name, such as olyvr.ai); empty when
-                                   # DNS lives elsewhere (xfabric-sec/dns)
+                                   # DNS lives elsewhere
 TLS_SECRET=                        # only with provided: a Secrets Manager secret holding the PEM key, then the chain
 
 # Who may reach what. ADMIN_CIDRS defaults to this machine's public address (behind WARP, list every egress address)

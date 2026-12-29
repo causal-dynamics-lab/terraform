@@ -21,9 +21,9 @@ key_vault                = "" # required: the Key Vault (RBAC mode) holding the 
 key_vault_resource_group = "" # required: the resource group that vault is in
 
 # ---------- The bundle: operator/teammind-stage.sh prints these three ----------
-#   operator/teammind-stage.sh --memory-run <id> https://<account>.blob.core.windows.net/<container>/teammind
+#   operator/teammind-stage.sh --installer <file> https://<account>.blob.core.windows.net/<container>/teammind
 # Use a storage account of its own, not the backup one: that one expires blobs after 90 days.
-artifacts                = ""     # required: https://<account>.blob.core.windows.net/<container>/teammind/<run>
+artifacts                = ""     # required: https://<account>.blob.core.windows.net/<container>/teammind/<bundle>
 artifacts_sha256         = ""     # required
 memory_release           = ""     # required: such as v0.4.0-beta.35
 artifacts_resource_group = ""     # the bundle's storage account's resource group; empty: backup_resource_group
@@ -36,7 +36,7 @@ llm_key_secret = "teammind-llm-key" # a secret in key_vault holding the endpoint
 
 # ---------- TLS and DNS ----------
 # letsencrypt needs domain and acme_email, and the A record before the VM asks for the certificate: from dns_zone, or
-# made by hand (xfabric-sec/dns) once the apply prints public_ip. No domain yet: self_signed.
+# made by hand once the apply prints public_ip. No domain yet: self_signed.
 tls_mode                = "letsencrypt" # letsencrypt, self_signed or provided
 domain                  = ""            # required with letsencrypt: for example teammind.olyvr.ai
 acme_email              = ""            # required with letsencrypt

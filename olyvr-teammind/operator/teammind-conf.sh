@@ -75,10 +75,11 @@ case $TLS_MODE in
   self_signed) ;;
   *) die "TLS_MODE is letsencrypt, self_signed or provided" ;;
 esac
-MEMORY_ARCHIVE=${MEMORY_ARCHIVE:-}
-MEMORY_ARCHIVE=${MEMORY_ARCHIVE/#\~/$HOME}   # the file itself is teammind-prepare.sh's business, not finish's
-[[ -z $MEMORY_ARCHIVE || -z ${MEMORY_RUN:-} ]] || die "set MEMORY_RUN or MEMORY_ARCHIVE, not both"
-[[ -z $MEMORY_ARCHIVE || -z ${ARTIFACTS:-} ]] || die "set ARTIFACTS or MEMORY_ARCHIVE, not both"
+TEAMMIND_INSTALLER=${TEAMMIND_INSTALLER:-}
+TEAMMIND_INSTALLER=${TEAMMIND_INSTALLER/#\~/$HOME}   # the file itself is teammind-prepare.sh's business, not finish's
+[[ -z ${MEMORY_ARCHIVE:-}${MEMORY_RUN:-}${OLYVR_RUN:-} ]] \
+  || die "MEMORY_ARCHIVE, MEMORY_RUN and OLYVR_RUN are no longer read: remove them, and set TEAMMIND_INSTALLER or ARTIFACTS"
+[[ -z $TEAMMIND_INSTALLER || -z ${ARTIFACTS:-} ]] || die "set ARTIFACTS or TEAMMIND_INSTALLER, not both"
 READER_CIDRS=${READER_CIDRS:-}
 ALLOW_PUBLIC_READERS=${ALLOW_PUBLIC_READERS:-false}
 AGE_KEY=${AGE_KEY:-~/.config/teammind/age.key}
@@ -165,20 +166,20 @@ SERVER_DATA_DIR=.terraform-$NAME          # TF_DATA_DIR of the server root, one 
 BACKUPS_DATA_DIR=.terraform-$BACKUP_ENV   # and of the backups root
 CONFIG_DIR=${TEAMMIND_CONFIG_DIR:-~/.config/teammind}   # teammind-host.ps1 points it at its own folder on the server
 
-# The key a staged bundle is recorded under in the record file $1: the memory run or archive, and the Olyvr run. An
-# archive counts by its tag and its SHA-256, so one re-sent under the same name is staged again. Once staged the file
-# may go: a rerun without it keeps the record staged from the same tag (written with or without the SHA-256).
+# The key a staged bundle is recorded under in the record file $1: TEAMMIND_INSTALLER's name and SHA-256, and whether
+# Olyvr was taken from it too (OLYVR_TRACK empty). Once staged the file may go: a rerun without it keeps the record
+# staged from that name.
 stage_key() {
-  local rec=$1 tag
-  if [ -z "$MEMORY_ARCHIVE" ]; then echo "memory_run=${MEMORY_RUN:-} olyvr_run=${OLYVR_RUN:-}"; return; fi
-  [[ $(basename "$MEMORY_ARCHIVE") =~ ^reasonara-memory-(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)-linux-x86_64\.tar\.gz$ ]] \
-    || die "MEMORY_ARCHIVE is reasonara-memory-<tag>-linux-x86_64.tar.gz, named as it was sent"
-  tag=${BASH_REMATCH[1]}
-  if [ -f "$MEMORY_ARCHIVE" ]; then
-    echo "memory_archive=$tag sha256=$(sha256sum "$MEMORY_ARCHIVE" | cut -c1-16) olyvr_run=${OLYVR_RUN:-}"
+  local rec=$1 name olyvr=0
+  [ -n "$OLYVR_TRACK" ] || olyvr=1
+  name=$(basename "$TEAMMIND_INSTALLER")
+  [[ $name =~ ^olyvr-teammind-[A-Za-z0-9.-]+-linux-x86_64\.tar\.gz$ ]] \
+    || die "TEAMMIND_INSTALLER is olyvr-teammind-<version>-linux-x86_64.tar.gz, named as it was downloaded"
+  if [ -f "$TEAMMIND_INSTALLER" ]; then
+    echo "installer=$name sha256=$(sha256sum "$TEAMMIND_INSTALLER" | cut -c1-16) olyvr=$olyvr"
   else
-    sed -n 's/^# //p' "$rec" 2>/dev/null | grep -xE "memory_archive=${tag//./\\.}( sha256=[0-9a-f]+)? olyvr_run=${OLYVR_RUN:-}" | head -n1 \
-      | grep . || echo "memory_archive=$tag olyvr_run=${OLYVR_RUN:-}"
+    sed -n 's/^# //p' "$rec" 2>/dev/null | grep -E "^installer=${name//./\\.} sha256=[0-9a-f]+ olyvr=$olyvr$" | head -n1 \
+      | grep . || echo "installer=$name olyvr=$olyvr"
   fi
 }
 
