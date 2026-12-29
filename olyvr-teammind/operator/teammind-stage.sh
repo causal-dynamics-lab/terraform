@@ -43,7 +43,7 @@ dest=${1%/}
 if [ -n "$installer" ]; then
   [ -z "$appimage$memory$track" ] || usage
 else
-  [ -n "$memory" ] && [ "$with_olyvr" = 0 ] || usage
+  if [ -z "$memory" ] || [ "$with_olyvr" = 1 ]; then usage; fi
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 bootstrap=$here/../bootstrap
