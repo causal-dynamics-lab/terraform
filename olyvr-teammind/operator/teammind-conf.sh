@@ -183,6 +183,14 @@ stage_key() {
   fi
 }
 
+# A rerun without TEAMMIND_INSTALLER keeps the bundle recorded in $1. With OLYVR_TRACK empty that bundle must hold Olyvr:
+# one staged without it (a memory-<tag> folder) would stop the server's Olyvr with nothing to put back.
+check_kept_bundle() {
+  [[ -z $OLYVR_TRACK && -z $TEAMMIND_INSTALLER && -z ${ARTIFACTS:-} && -f $1 ]] || return 0
+  ! grep -qE '^artifacts *= *"(.*/)?memory-[^/"]*"$' "$1" \
+    || die "OLYVR_TRACK is empty, but the bundle staged before holds no Olyvr: set TEAMMIND_INSTALLER to the TeamMind download"
+}
+
 # Your age key (made if missing) and the break-glass recipient (a key made at ~/teammind-backup-breakglass.key when
 # BREAKGLASS_RECIPIENT is empty): sets AGE_RECIPIENT and BREAKGLASS_RECIPIENT, every backup set's two recipients.
 # age 1.4+ makes post-quantum keys by default, which the server's age (Ubuntu 24.04: 1.1.1) can't encrypt to.

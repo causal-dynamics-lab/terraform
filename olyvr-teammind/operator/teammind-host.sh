@@ -29,6 +29,7 @@ else need ssh ssh-keygen age-keygen curl jq dig tar sha256sum; fi
 record=$HERE/host/$NAME.bundle   # what the last staging printed, and from which installer
 [[ -n $TEAMMIND_INSTALLER || -n ${ARTIFACTS:-} || -f $record ]] \
   || die "set TEAMMIND_INSTALLER to the TeamMind download from your Olyvr account, or ARTIFACTS to a bundle already staged"
+check_kept_bundle "$record"   # teammind-conf.sh
 
 # ---------- the settings a host has beyond the clouds' ----------
 expand() { printf '%s' "${1/#\~/$HOME}"; }

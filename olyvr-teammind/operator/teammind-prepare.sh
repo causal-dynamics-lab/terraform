@@ -14,7 +14,7 @@
 #
 # Safe to rerun: it skips what exists, and restages the bundle only when TEAMMIND_INSTALLER (its name or its bytes)
 # changed, or OLYVR_TRACK went to or from empty. TEAMMIND_INSTALLER is the TeamMind download from your Olyvr account;
-# left empty on a rerun, the bundle staged before is kept.
+# left empty on a rerun, the bundle staged before is kept (refused when OLYVR_TRACK is empty and it has no Olyvr).
 set -euo pipefail
 # shellcheck source=teammind-conf.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/teammind-conf.sh"
@@ -26,6 +26,7 @@ need curl jq dig
 bundle_vars=$ROOT/$NAME.bundle.tfvars    # what the last staging printed, and from which installer
 [[ -n $TEAMMIND_INSTALLER || -n ${ARTIFACTS:-} || -f $bundle_vars ]] \
   || die "set TEAMMIND_INSTALLER to the TeamMind download from your Olyvr account, or ARTIFACTS to a bundle already staged"
+check_kept_bundle "$bundle_vars"   # teammind-conf.sh
 case $CLOUD in gcp) need gcloud ;; aws) need aws ;; azure) need az ;; esac
 
 # ---------- cloud login ----------

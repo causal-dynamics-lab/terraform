@@ -25,7 +25,7 @@
 # A DEST without a scheme is a local folder, for serving over https:// some other way.
 set -euo pipefail
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 appimage=""; memory=""; track=""; installer=""; with_olyvr=0
 while [ $# -gt 1 ]; do
   case $1 in
@@ -85,6 +85,9 @@ if [ -n "$appimage" ]; then
 fi
 tar -tzf "$memory" reasonara-memory/pyproject.toml >/dev/null 2>&1 \
   || { echo "$memory isn't a memory API archive (no reasonara-memory/pyproject.toml)" >&2; exit 1; }
+# Only a compiled release goes to a server: a source archive has no COMPILED.
+tar -tzf "$memory" reasonara-memory/COMPILED >/dev/null 2>&1 \
+  || { echo "$memory isn't a compiled memory API release (no reasonara-memory/COMPILED)" >&2; exit 1; }
 
 # Files given one by one are named as they are published, Olyvr-<version>-x86_64.AppImage and
 # reasonara-memory-<tag>[-<platform>].tar.gz: a name that doesn't match is refused, not guessed at.
