@@ -58,7 +58,7 @@ install_node() {
   local tmp asset=node-v$NODE_VERSION-linux-x64
   [ "$("$NODE_HOME/bin/node" --version 2>/dev/null)" != "v$NODE_VERSION" ] || return 0
   tmp=$(mktemp -d)
-  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$asset.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$asset.tar.xz"
+  curl -fsSL --connect-timeout 10 --retry 5 --retry-all-errors -o "$tmp/$asset.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$asset.tar.xz"
   echo "$NODE_SHA256  $tmp/$asset.tar.xz" | sha256sum -c --quiet
   tar -xJf "$tmp/$asset.tar.xz" -C "$tmp" --no-same-owner
   install -D -m 755 "$tmp/$asset/bin/node" "$NODE_HOME/bin/node"
@@ -107,11 +107,14 @@ use_node() {
 
 # Olyvr stops trying a sandbox that failed three times, so one repaired since stays off until it is told to start.
 wake() {
-  local auth
+  local auth said
   systemctl is-active -q olyvr && [ -r /etc/olyvr/session-token ] || return 0
   auth="Authorization: Bearer $(cat /etc/olyvr/session-token)"
   case $(curl -fsS -m 10 -H "$auth" "$API" 2>/dev/null | jq -r '.state // empty' 2>/dev/null || true) in
-    failed|crashed) curl -fsS -m 60 -o /dev/null -X POST -H "$auth" "$API/start" ;;
+    failed|crashed)
+      said=$(curl -fsS -m 60 -X POST -H "$auth" "$API/start")
+      [ "$(jq -r .state <<<"$said")" = running ] \
+        || { echo "Olyvr couldn't start its sandbox: $(jq -r '.reason // .state' <<<"$said")" >&2; return 1; } ;;
   esac
 }
 
