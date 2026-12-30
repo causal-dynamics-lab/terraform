@@ -335,7 +335,7 @@ it to root (`root:olyvr`, 750), so the `olyvr` user can no longer swap the scrip
 ## The sandbox
 
 Skills on the server run their commands in Olyvr's sandbox. A cloud VM has no `/dev/kvm`, so it is the lighter one, which
-needs Node, bubblewrap, socat, ripgrep and an AppArmor profile that lets bubblewrap make user namespaces (any user of the
+needs Node, libatomic, bubblewrap, socat, ripgrep and an AppArmor profile that lets bubblewrap make user namespaces (any user of the
 server can then make them through `bwrap`). The bootstrap sets these up with `teammind-sandbox install`, from the
 bundle's tools. TeamMind's memory doesn't need the sandbox, so a failure there is a warning, and `teammind-check` repeats it.
 After fixing the cause, run `sudo teammind-sandbox install` again: it also starts a sandbox Olyvr had given up on.

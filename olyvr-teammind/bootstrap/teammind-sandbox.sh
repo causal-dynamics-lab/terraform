@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# What Olyvr's sandbox needs on a server without /dev/kvm: Node (a desktop Olyvr brings its own), bubblewrap, socat,
-# ripgrep, and leave for bubblewrap to make user namespaces, which Ubuntu 24.04's AppArmor refuses. Run as root:
+# What Olyvr's sandbox needs on a server without /dev/kvm: Node (a desktop Olyvr brings its own), libatomic, bubblewrap,
+# socat, ripgrep, and leave for bubblewrap to make user namespaces, which Ubuntu 24.04's AppArmor refuses. Run as root:
 #
 #   teammind-sandbox install   sets it up and restarts Olyvr if its settings changed (bootstrap.sh runs this)
 #   teammind-sandbox check     runs one command in the sandbox as the olyvr user; exit 1 with the reason if it can't
@@ -48,6 +48,7 @@ install_packages() {
   for pair in bwrap:bubblewrap socat:socat rg:ripgrep python3:python3 xz:xz-utils; do
     command -v "${pair%:*}" >/dev/null || missing+=("${pair#*:}")
   done
+  dpkg -s libatomic1 >/dev/null 2>&1 || missing+=(libatomic1)   # Node links to it, and Ubuntu's cloud image lacks it
   [ ${#missing[@]} -gt 0 ] || return 0
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
