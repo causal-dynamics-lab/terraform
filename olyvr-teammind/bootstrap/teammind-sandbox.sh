@@ -11,6 +11,8 @@ NODE_HOME=/usr/local/lib/olyvr-node   # root runs it, and on older servers /opt/
 SRT=/opt/olyvr/app/workspace/rebuild/resources/srt/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js
 PROFILE=/etc/apparmor.d/olyvr-bwrap
 DROPIN=/etc/systemd/system/olyvr.service.d/sandbox.conf
+USES_VM="this server has /dev/kvm, so Olyvr runs its sandbox in a VM there, which this tool doesn't set up"
+API=http://127.0.0.1:9420/api/sandbox
 
 main() {
   [ "$(id -u)" = 0 ] || { echo "teammind-sandbox runs as root" >&2; exit 1; }
@@ -23,16 +25,19 @@ main() {
 
 setup() {
   [ -f "$SRT" ] || { echo "this Olyvr has no sandbox for servers: nothing to set up"; return; }
+  [ ! -e /dev/kvm ] || { echo "$USES_VM"; return; }
   install_packages
   install_node
   probe >/dev/null 2>&1 || allow_bwrap
   use_node   # even when the check fails: Olyvr then says why
   check
+  wake
 }
 
 check() {
   local said
   [ -f "$SRT" ] || { echo "this Olyvr has no sandbox for servers" >&2; return 1; }
+  [ ! -e /dev/kvm ] || { echo "$USES_VM" >&2; return 1; }
   [ -x "$NODE_HOME/bin/node" ] || { echo "Node isn't installed: sudo teammind-sandbox install" >&2; return 1; }
   said=$(probe 2>&1) || { echo "the sandbox can't run a command: $(printf '%s' "$said" | tail -n 3 | tr '\n' ' ')" >&2; return 1; }
   echo "the sandbox can run commands"
@@ -46,7 +51,7 @@ install_packages() {
   [ ${#missing[@]} -gt 0 ] || return 0
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -y -q "${missing[@]}"
+  apt-get install -y -q -o DPkg::Lock::Timeout=300 "${missing[@]}"
 }
 
 install_node() {
@@ -98,6 +103,16 @@ use_node() {
   printf '%s\n' "$want" > "$DROPIN"
   systemctl daemon-reload
   ! systemctl is-active -q olyvr || systemctl restart olyvr
+}
+
+# Olyvr stops trying a sandbox that failed three times, so one repaired since stays off until it is told to start.
+wake() {
+  local auth
+  systemctl is-active -q olyvr && [ -r /etc/olyvr/session-token ] || return 0
+  auth="Authorization: Bearer $(cat /etc/olyvr/session-token)"
+  case $(curl -fsS -m 10 -H "$auth" "$API" 2>/dev/null | jq -r '.state // empty' 2>/dev/null || true) in
+    failed|crashed) curl -fsS -m 60 -o /dev/null -X POST -H "$auth" "$API/start" ;;
+  esac
 }
 
 main "$@"

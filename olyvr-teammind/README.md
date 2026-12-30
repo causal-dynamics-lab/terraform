@@ -20,6 +20,7 @@ olyvr-teammind/
 │  ├─ teammind-check.sh  health and readiness (installed from the bundle)
 │  ├─ teammind-preflight.sh  whether an existing server can take TeamMind (CLOUD=host)
 │  ├─ teammind-backup.sh, teammind-restore.sh, teammind-check-sftp.sh   installed from the bundle, not user data
+│  ├─ teammind-sandbox.sh  what Olyvr's sandbox needs on the server (from the bundle too)
 │  ├─ teammind-monitoring.sh  Grafana Alloy: metrics and logs to Grafana Cloud (from the bundle too)
 │  └─ wait-ready.sh      the readiness check Terraform runs from your machine
 ├─ operator/             run on your machine, never on the server
@@ -337,6 +338,9 @@ Skills on the server run their commands in Olyvr's sandbox. A cloud VM has no `/
 needs Node, bubblewrap, socat, ripgrep and an AppArmor profile that lets bubblewrap make user namespaces (any user of the
 server can then make them through `bwrap`). The bootstrap sets these up with `teammind-sandbox install`, from the
 bundle's tools. TeamMind's memory doesn't need the sandbox, so a failure there is a warning, and `teammind-check` repeats it.
+After fixing the cause, run `sudo teammind-sandbox install` again: it also starts a sandbox Olyvr had given up on.
+
+An existing server that has `/dev/kvm` isn't covered: Olyvr uses its VM there, and the tool says so and changes nothing.
 
 On a server set up before this, copy `bootstrap/teammind-sandbox.sh` to it and run it once. It restarts Olyvr:
 
