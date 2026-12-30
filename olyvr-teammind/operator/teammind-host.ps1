@@ -13,11 +13,11 @@
     2. runs bootstrap/teammind-preflight.sh on the server, before anything else of ours is there;
     3. makes your age keys here if missing: only their public halves go to the server;
     4. installs jq, curl and dig on the server if missing (the setup scripts need them);
-    5. copies the scripts, the settings, the memory archive and the secret files to ~/.teammind/<name>/ on the server
+    5. copies the scripts, the settings, the TeamMind installer and the secret files to ~/.teammind/<name>/ on the server
        (mode 700), and runs teammind-host.sh there: stage, copy, secrets, DNS, bootstrap, finish;
     6. copies the reader token and the signing key back here, and deletes the secret files and the archive there.
 
-  The memory engine comes from MEMORY_ARCHIVE, the file Cielara sent (no GitHub on Windows). Safe to rerun: change the
+  The memory engine comes from TEAMMIND_INSTALLER, the TeamMind download from your Olyvr account. Safe to rerun: change the
   settings file and run it again.
 
 .EXAMPLE
@@ -77,11 +77,9 @@ if ($Name -notmatch '^[a-z][a-z0-9-]{0,40}$') { Die "NAME: lowercase letters, di
 $HostName = Get-Setting 'HOST'
 if (-not $HostName -or $HostName -eq 'local') { Die "HOST is required: the server's address, or its alias in your ssh config" }
 if ($HostName -notmatch '^[A-Za-z0-9._-]+$') { Die "HOST: an address or ssh alias (letters, digits, . _ -)" }
-if (Get-Setting 'MEMORY_RUN') { Die "MEMORY_RUN needs GitHub, which this script doesn't use: set MEMORY_ARCHIVE to the file Cielara sent" }
-if ((Get-Setting 'OLYVR_TRACK' 'beta') -eq '') { Die "OLYVR_TRACK=`"`" needs GitHub (OLYVR_RUN): keep OLYVR_TRACK at beta or stable" }
-$MemoryArchive = Expand-Home (Get-Setting 'MEMORY_ARCHIVE')
+$Installer = Expand-Home (Get-Setting 'TEAMMIND_INSTALLER')
 $Artifacts = Get-Setting 'ARTIFACTS'
-if (-not $MemoryArchive -and -not $Artifacts) { Die "set MEMORY_ARCHIVE to the memory archive Cielara sent (reasonara-memory-<tag>-linux-x86_64.tar.gz)" }
+if (-not $Installer -and -not $Artifacts) { Die "set TEAMMIND_INSTALLER to the TeamMind download from your Olyvr account (olyvr-teammind-<version>-linux-x86_64.tar.gz)" }
 $TlsMode = Get-Setting 'TLS_MODE' 'letsencrypt'
 $GatePort = Get-Setting 'GATE_PORT' '8013'
 $HostForce = Get-Setting 'HOST_FORCE' '0'
@@ -101,13 +99,12 @@ foreach ($k in 'LLM_KEY_FILE', 'TLS_PEM_FILE', 'BACKUP_REMOTES_FILE', 'GRAFANA_E
     $FileSettings[$k] = (Resolve-Path -LiteralPath $f).Path
   }
 }
-if ($MemoryArchive) {
-  if (-not (Test-Path -LiteralPath $MemoryArchive -PathType Leaf)) { Die "MEMORY_ARCHIVE: no file at $MemoryArchive" }
-  $MemoryArchive = (Resolve-Path -LiteralPath $MemoryArchive).Path
-  if ((Split-Path -Leaf $MemoryArchive) -notmatch '^reasonara-memory-(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)-linux-x86_64\.tar\.gz$') {
-    Die "MEMORY_ARCHIVE is reasonara-memory-<tag>-linux-x86_64.tar.gz, named as it was sent"
+if ($Installer) {
+  if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { Die "TEAMMIND_INSTALLER: no file at $Installer" }
+  $Installer = (Resolve-Path -LiteralPath $Installer).Path
+  if ((Split-Path -Leaf $Installer) -notmatch '^olyvr-teammind-[A-Za-z0-9.-]+-linux-x86_64\.tar\.gz$') {
+    Die "TEAMMIND_INSTALLER is olyvr-teammind-<version>-linux-x86_64.tar.gz, named as it was downloaded"
   }
-  $MemoryTag = $Matches[1]
 }
 
 # ---------- ssh ----------
@@ -299,7 +296,7 @@ try {
   $overrides = [ordered]@{
     HOST = 'local'; PUBLIC_IP = $PublicIp; SSH_USER = ''; SSH_PUBLIC_KEY_FILE = ''; TRUST_FIRST_CONTACT = '0'
     AGE_KEY = ''; AGE_RECIPIENT = $AgeRecipient; BREAKGLASS_RECIPIENT = $Breakglass
-    LLM_KEY_FILE = ''; TLS_PEM_FILE = ''; BACKUP_REMOTES_FILE = ''; GRAFANA_ENV_FILE = ''; MEMORY_ARCHIVE = ''
+    LLM_KEY_FILE = ''; TLS_PEM_FILE = ''; BACKUP_REMOTES_FILE = ''; GRAFANA_ENV_FILE = ''; TEAMMIND_INSTALLER = ''
   }
   # Files written on Windows have CRLF endings (Notepad) or are UTF-16 (echo > in Windows PowerShell 5.1): a \r would end
   # up in the model key, and rclone's [remote] lines wouldn't match. ReadAllText reads any BOM; each file goes as UTF-8
@@ -315,19 +312,20 @@ try {
     $overrides[$k] = "$RemoteHome/$dest"
   }
 
-  # The memory archive, unless the server already staged this very file (same tag and SHA-256). teammind-host.sh stages
-  # it straight into /opt/olyvr/staged there and deletes it from in/ once staged.
-  if ($MemoryArchive) {
-    $leaf = Split-Path -Leaf $MemoryArchive
-    $overrides['MEMORY_ARCHIVE'] = "$RemoteAbs/in/$leaf"
-    $sha16 = (Get-FileHash -Algorithm SHA256 -LiteralPath $MemoryArchive).Hash.ToLower().Substring(0, 16)
+  # The installer, unless the server already staged this very file (same name and SHA-256). teammind-host.sh stages
+  # from it straight into /opt/olyvr/staged there and deletes it from in/ once staged.
+  if ($Installer) {
+    $leaf = Split-Path -Leaf $Installer
+    $overrides['TEAMMIND_INSTALLER'] = "$RemoteAbs/in/$leaf"
+    $sha16 = (Get-FileHash -Algorithm SHA256 -LiteralPath $Installer).Hash.ToLower().Substring(0, 16)
+    $olyvr = if ((Get-Setting 'OLYVR_TRACK' 'beta') -eq '') { 1 } else { 0 }
     # As teammind-host.sh decides: the record names this file, and the bundle it records is still there.
     $rec = "$Remote/olyvr-teammind/host/$Name.bundle"
-    $have = On-Server "grep -qxF '# memory_archive=$MemoryTag sha256=$sha16 olyvr_run=' $rec 2>/dev/null && a=`$(sed -n 's/^artifacts *= *.\(.*\).$/\1/p' $rec) && sudo -n test -f `${a:-/nonexistent}/SHA256SUMS"
+    $have = On-Server "grep -qxF '# installer=$leaf sha256=$sha16 olyvr=$olyvr' $rec 2>/dev/null && a=`$(sed -n 's/^artifacts *= *.\(.*\).$/\1/p' $rec) && sudo -n test -f `${a:-/nonexistent}/SHA256SUMS"
     if ($have -eq 0) { Write-Host "the server already staged $leaf" }
     else {
-      Write-Host ("copying {0} ({1:N0} MB)" -f $leaf, ((Get-Item -LiteralPath $MemoryArchive).Length / 1MB))
-      Copy-To $MemoryArchive "$Remote/in/$leaf"
+      Write-Host ("copying {0} ({1:N0} MB)" -f $leaf, ((Get-Item -LiteralPath $Installer).Length / 1MB))
+      Copy-To $Installer "$Remote/in/$leaf"
     }
   }
 
@@ -374,7 +372,7 @@ try {
     else { Write-Host "the gate didn't answer from this machine ($url/health: $code): check the provider's firewall for port $GatePort" -ForegroundColor Yellow }
   }
 } finally {
-  # The secret files and the archive leave the server whatever happened; the staged bundle and its record stay, so a
+  # The secret files and the installer leave the server whatever happened; the staged bundle and its record stay, so a
   # rerun with nothing changed stages nothing.
   $cleanup = "rm -rf $Remote/secrets $Remote/in $Remote/out $Remote/teammind-preflight.sh $Remote/scripts.tar"
   if ((On-Server $cleanup) -ne 0) {

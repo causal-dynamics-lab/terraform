@@ -1,15 +1,13 @@
 # Plan: backup and recovery for a TeamMind server
 
-> Written while this lived in the Olyvr repository as `infra/teammind/`; it is now `olyvr-teammind/` in this one.
-> Source mode (the VM fetching commits with a GitHub token) has since been removed: a server installs only from a
-> staged bundle. Paths and details below are as they were.
+> Source mode (the VM fetching source with a token) has since been removed: a server installs only from a
+> staged bundle. Details below are as they were when the plan was approved.
 
-**Status:** Approved 2026-10-30; Phases 1 and 2 implemented in `infra/teammind/` (see "Changes during implementation" at the end).
+**Status:** Approved 2026-10-30; Phases 1 and 2 implemented in `olyvr-teammind/` (see "Changes during implementation" at the end).
 Since then, sets have been pushed through each server's own identity on real applies: to S3 on AWS (2026-10-30, checked
 by a scratch restore) and to GCS on Google Cloud (2026-11-20). A full restore of an encrypted set and `--sanitize`
 have still only run in a container.
-**Related:** `teammind-terraform-setup.md` (the server and today's nightly dump),
-`infra/teammind/README.md` ("Backups", "Restore"), `rebuild/docs/server-mode.md` (what the host keeps).
+**Related:** `../README.md` ("Backups", "Restore").
 
 A TeamMind server runs on one VM: PostgreSQL with the team's memory, and Olyvr headless with the memory
 server and its gate. This plan makes its backups complete, encrypted, signed, and sent wherever the operator
@@ -35,7 +33,7 @@ every way of losing the server a tested procedure with a known recovery time.
 | No check that a dump restores | A truncated or broken dump is discovered during the outage |
 | A failed restore leaves the server down | `teammind-restore` keeps the old database but never swaps it back when the memory server doesn't come up |
 | RPO is 24 hours, fixed | A day of ingests lost, whatever the team's write rate |
-| The hand-built dogfood VM (`olyvr-memory`) is outside `infra/teammind/` | It gets none of this unless installed by hand |
+| The hand-built dogfood VM (`olyvr-memory`) is outside `olyvr-teammind/` | It gets none of this unless installed by hand |
 
 ## What one backup holds
 
@@ -185,7 +183,7 @@ What this asks of rclone, in the remote section and the push:
   overwrite. Each set has a fresh name, so the next run is unaffected; the destination's retention job clears it.
 
 **Verified on the destination's version, not assumed.** Before a destination is used, and again after an
-OpenSSH upgrade there, `infra/teammind/pull/check-sftp-target.sh <remote>` runs from the VM against it and
+OpenSSH upgrade there, `olyvr-teammind/bootstrap/teammind-check-sftp.sh <remote>:<folder>` runs from the VM against it and
 records `ssh -V` of the far side (from its operator) with the result. It must show: a new file created and
 written (size matches), and a read, a listing, a delete, a rename, a mkdir and an overwrite of that file each
 refused. A destination that allows any of the last six is not used.
@@ -194,7 +192,7 @@ rsync to `rrsync` was the alternative; it would need a second transfer tool besi
 separate measures against delete and overwrite, so SFTP it is.
 
 **A PC pulls.** A laptop has no fixed address and isn't reachable from the VM, and the VM should hold no
-credential for a person's machine. `infra/teammind/pull/teammind-pull.sh` (PowerShell twin for Windows) runs
+credential for a person's machine. `olyvr-teammind/operator/teammind-pull.sh` (in WSL on Windows) runs
 on the PC from cron, launchd or Task Scheduler and fetches new sets with `rsync` over ssh. Its key sits in the
 VM's `authorized_keys` as `command="rrsync -ro /var/backups/teammind",restrict` (`pull_ssh_public_key`): it can
 read the encrypted sets and nothing else, not even a shell. The PC must be in `admin_cidrs` or on the VPN. It
@@ -347,7 +345,7 @@ the `cloud:` target's bucket.
 | --- | --- | --- |
 | 0 | Decide: who holds the two age keys; dogfood's targets (proposed: its GCS bucket, an S3 bucket in the AWS account in `locked` mode, one operator PC); dump size and time on dogfood; confirm the state list on a running host (the SQLite store's file name, that headless Linux keeps the vault key in `credential.key`, which `config.json` fields are host configuration) | decisions written at the top of this file |
 | 1 | `teammind-backup.sh` rewritten: exported-snapshot dump and counts, the state archive, age, the signed manifest, `rclone.conf` from `cloud` + the secret, push to `BACKUP_TARGETS`, status file, ping, `pg_restore --file=/dev/null`; rclone, age and the signing key in the bootstrap, and its first backup before the ready marker; `teammind-check --health` and readiness; the weekly self-check; the SFTP `Match` block in the README | on a test VM, sets reach `cloud:` (GCS), an S3 remote and an SFTP remote behind the restricted `internal-sftp`; each write-only credential is refused a read, a delete and an overwrite (for SFTP, `check-sftp-target.sh` passes against the destination's own OpenSSH version, which is noted); a failed target fails the run and pings `/fail`; a dump taken during continuous ingests passes its count check; a dump truncated mid-data fails the run; an apply with a bad target fails with the backup log's tail |
-| 2 | `teammind-unpack` and `teammind-restore` (stage, swap, rollback; `--db-only`, `--sanitize`), `pull/teammind-pull.sh` (+ `.ps1`); install on dogfood | dogfood backs up to its targets and a PC pulls; a full restore of a dogfood set on a fresh VM in **another cloud** keeps the reader's token and certificate working, with the target's own `bootstrap.env` and PostgreSQL password; a restore with a deliberately broken state file rolls back to a working server; a set with an altered manifest, a swapped payload, or a signature from an unknown key is refused |
+| 2 | `teammind-unpack` and `teammind-restore` (stage, swap, rollback; `--db-only`, `--sanitize`), `operator/teammind-pull.sh`; install on dogfood | dogfood backs up to its targets and a PC pulls; a full restore of a dogfood set on a fresh VM in **another cloud** keeps the reader's token and certificate working, with the target's own `bootstrap.env` and PostgreSQL password; a restore with a deliberately broken state file rolls back to a working server; a set with an altered manifest, a swapped payload, or a signature from an unknown key is refused |
 | 3 | Terraform: the variables, `backup_retention_mode` in `<cloud>/backups/`, `snapshot_schedule`, `restore_from`, the signing-key output; README "Backups" and "Restore" rewritten; CI shellcheck for the new scripts | apply plus restore with `restore_from` on GCP; one AWS and one Azure apply back up to a GCS remote |
 | 4 | First quarterly drill, timed; the recovery table's times replaced by measured ones | drill notes in the README |
 | Later | WAL archiving and point-in-time recovery, if Phase 0 or the team asks for an RPO under a few hours; backup status on the Settings → Server pane | separate plans |
@@ -402,7 +400,7 @@ Third review:
 - **Scope of the first PR: Phases 1 and 2**, and the Terraform variables they need. `backup_retention_mode`,
   `snapshot_schedule` and `restore_from` (Phase 3) change the durable bucket roots and want a real apply per cloud, so
   they come in their own PR. Until then the `<cloud>/backups/` buckets keep versioning and the 90-day lifecycle only.
-- **The operator tools live in `infra/teammind/operator/`** (`teammind-unpack.py`, `teammind-pull.sh`), and the SFTP
+- **The operator tools live in `olyvr-teammind/operator/`** (`teammind-unpack.py`, `teammind-pull.sh`), and the SFTP
   check is `bootstrap/teammind-check-sftp.sh`, installed on the server as `teammind-check-sftp`, since it runs there.
   No PowerShell twin of the pull: Windows runs `teammind-pull.sh` in WSL (rsync isn't native to Windows).
 - **`teammind-backup`, `teammind-restore` and `teammind-check-sftp` are installed from the checkout**, not user data:

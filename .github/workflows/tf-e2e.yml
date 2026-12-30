@@ -6,12 +6,12 @@ name: tf-e2e
 # everything down. Everything lives in one ephemeral resource group that is
 # force-deleted at the end, even on failure.
 #
-# ── Auth (reuses the org's existing Azure OIDC) ───────────────────────────────
-# Same secrets/login as cielara/core's e2e-control-plane-deploy-nightly.yml:
+# ── Auth (Azure OIDC) ─────────────────────────────────────────────────────────
+# Azure login uses these, as repository or organization secrets:
 #   secrets.AZURE_CLIENT_ID / secrets.AZURE_TENANT_ID / secrets.AZURE_SUBSCRIPTION_ID
 #   region default: vars.E2E_AKS_REGION (else eastus2)
-# If those are organization secrets they already apply here. One extra one-time
-# step: the SP's federated credential must accept THIS repo's subject, e.g.
+# One extra one-time step: the SP's federated credential must accept THIS
+# repo's subject, e.g.
 #   az ad app federated-credential create --id <appId> --parameters '{
 #     "name": "gh-terraform-main",
 #     "issuer": "https://token.actions.githubusercontent.com",

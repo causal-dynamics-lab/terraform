@@ -4,7 +4,7 @@
 # Run by cloud-init as root with /etc/olyvr/bootstrap.env written first, by operator/teammind-host.sh, or by hand:
 #   sudo /opt/olyvr/bootstrap.sh
 # Each step's marker in /var/lib/olyvr/bootstrap holds a digest of its inputs, so a rerun redoes only what changed
-# (olyvr-teammind/docs/teammind-terraform-setup.md, "Rerun"). Ends by writing teammind-ready or teammind-failed.
+# (olyvr-teammind/README.md, "Changing a running server"). Ends by writing teammind-ready or teammind-failed.
 # AWS caps user data, this file in it, at 16 KiB gzipped (CI checks): keep comments short.
 set -euo pipefail
 

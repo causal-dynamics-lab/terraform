@@ -35,8 +35,12 @@ Actions → `release` → Run workflow. Pick the **train branch**
 `X.Y.Z`, no channel suffix; must belong to the branch's train, `release/0.4`
 only cuts `0.4.Z`). The workflow
 picks the prerelease counter itself: if `v0.4.0-alpha.11` is the highest
-existing alpha for that base, the new alpha is `v0.4.0-alpha.12` (mirroring
-core's `get-next-alpha-version.sh`). Stable tags are just `vX.Y.Z`.
+existing alpha for that base, the new alpha is `v0.4.0-alpha.12`. Stable tags are just `vX.Y.Z`.
+
+**Before an alpha**, check that the modules still match the prepare scripts.
+The workflow does not test this: that check runs outside this repository,
+daily and on demand. Run it for the commit you are about to cut, and don't
+cut until it passes. Beta and stable promote that same tree.
 
 - **alpha** — a new cut from the train branch. `source` is any commit on
   it (leave empty for the head).
@@ -46,8 +50,7 @@ core's `get-next-alpha-version.sh`). Stable tags are just `vX.Y.Z`.
 
 The workflow checks out the source, stamps the semver into
 `cielara-prepare/*/release.tf` + `cdl-registry-prepare/*/release.tf` +
-`VERSION`, runs fmt/validate on every module and core's script↔module parity
-test, commits on a detached HEAD, pushes only the tag, publishes the GitHub
+`VERSION`, runs fmt/validate on every module, commits on a detached HEAD, pushes only the tag, publishes the GitHub
 release (`--prerelease` for alpha/beta), and fans the `cdl-registry-*`
 directories out to the mirror repos.
 
@@ -94,7 +97,7 @@ Mechanics:
   modules until that lands; the network modules are safe to release
   selectively now.
 - Mirrors are workflow-authored artifacts. Never commit, push, or tag one by
-  hand; never point the parity test at one.
+  hand.
 - A mirror that already carries the tag is skipped, so re-running a
   fan-out that died halfway completes the remainder.
 - Promotions can be byte-identical on the networking mirrors (they carry no
@@ -150,8 +153,6 @@ cut a fresh alpha instead.
   release history.
 - Alpha and beta are GitHub prereleases, so `releases/latest` (and anything
   built on it) only ever resolves stable.
-- Parity failure means this repo and core drifted: land/promote the paired
-  change first, or point the `core_ref` input at the matching core ref.
 - Partial failure after the tag was pushed (release step died): delete the
   tag (`git push origin :refs/tags/vX.Y.Z`) and re-dispatch. Once the
   registry watches the mirrors this only applies while no mirror got the
@@ -161,9 +162,6 @@ cut a fresh alpha instead.
 
 ## One-time repo setup
 
-- `TERRAFORM_RELEASE_CORE_READ_TOKEN` actions secret: fine-grained PAT,
-  contents:read on `xfabric-sec/core`. Referenced only by release.yml
-  (workflow_dispatch), so fork PRs can never see it.
 - `TERRAFORM_RELEASE_MIRRORS_WRITE_TOKEN` actions secret: machine-account
   fine-grained PAT, contents:read/write on exactly the seven mirror repos.
   The workflow refuses to start without it.

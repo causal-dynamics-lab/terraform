@@ -26,12 +26,10 @@ set -euo pipefail
 
 if [ "$ON_SERVER" = 1 ]; then need curl jq dig tar sha256sum   # HOST=local: on the server, from teammind-host.ps1
 else need ssh ssh-keygen age-keygen curl jq dig tar sha256sum; fi
-need_gh=0; gh_for=""
-[[ -n $MEMORY_ARCHIVE || -n ${ARTIFACTS:-} ]] \
-  || { need_gh=1; gh_for="to download the Memory API release; without access to xfabric-sec/olyvr, set MEMORY_ARCHIVE"; }
-[[ -n $OLYVR_TRACK || -n ${ARTIFACTS:-} ]] \
-  || { need_gh=1; gh_for=${gh_for:-"to download Olyvr's OLYVR_RUN; without access to xfabric-sec/olyvr, set OLYVR_TRACK"}; }
-[ "$need_gh" = 0 ] || { need gh; gh auth status >/dev/null 2>&1 || die "run: gh auth login ($gh_for)"; }
+record=$HERE/host/$NAME.bundle   # what the last staging printed, and from which installer
+[[ -n $TEAMMIND_INSTALLER || -n ${ARTIFACTS:-} || -f $record ]] \
+  || die "set TEAMMIND_INSTALLER to the TeamMind download from your Olyvr account, or ARTIFACTS to a bundle already staged"
+check_kept_bundle "$record"   # teammind-conf.sh
 
 # ---------- the settings a host has beyond the clouds' ----------
 expand() { printf '%s' "${1/#\~/$HOME}"; }
@@ -144,7 +142,6 @@ else
 
   # ---------- 4. the bundle ----------
   say "The bundle"
-  record=$HERE/host/$NAME.bundle   # what the last staging printed, and from which runs
   if [ -n "${TEAMMIND_LOCAL_BUNDLE:-}" ]; then
     [ "$ON_SERVER" = 1 ] || die "a local installer bundle must be installed on the server itself"
     [[ -d $TEAMMIND_LOCAL_BUNDLE && -z $OLYVR_TRACK && -n ${ARTIFACTS:-} ]] \
@@ -158,38 +155,20 @@ else
     local_bundle=""
     echo "using ARTIFACTS from $CONF"
   else
-    # MEMORY_RUN empty: the run staged last time, else the newest; set MEMORY_RUN (or delete the record) to move on.
-    if [[ -z ${MEMORY_RUN:-} && -z $MEMORY_ARCHIVE && -f $record ]]; then
-      MEMORY_RUN=$(sed -n 's/^# memory_run=\([0-9]*\) .*/\1/p' "$record")
-    fi
-    if [[ -z ${MEMORY_RUN:-} && -z $MEMORY_ARCHIVE ]]; then
-      MEMORY_RUN=$(gh api "repos/xfabric-sec/olyvr/actions/workflows/memory-release.yml/runs?status=success&per_page=20" \
-        -q '.workflow_runs[].id' | while read -r id; do
-          gh api "repos/xfabric-sec/olyvr/actions/runs/$id/artifacts" -q '.artifacts[]
-            | select((.name == "memory-archive-linux-x86_64" or .name == "memory-archives") and (.expired | not)) | .name' \
-            | grep -q . && { echo "$id"; break; }
-        done || true)
-      [ -n "$MEMORY_RUN" ] || die "no Memory API release run with a Linux archive left (they expire after 14 days): set MEMORY_RUN"
-      echo "MEMORY_RUN: $MEMORY_RUN, the newest Memory API release run; set MEMORY_RUN to pin another"
-    fi
-    key_now=$(stage_key "$record")
+    # No TEAMMIND_INSTALLER: the bundle staged last time, if it is still there.
+    key_now=""
+    [ -z "$TEAMMIND_INSTALLER" ] || key_now=$(stage_key "$record")
     val() { sed -n "s/^$1 *= *\"\(.*\)\"$/\1/p" "$record"; }
     # On the server the bundle is in /opt/olyvr/staged, which only root can read. sums is set only once the record is
     # there: val reads it, and set -e would end the script on a first run.
-    if [ -f "$record" ] && grep -qxF "# $key_now" "$record" && sums="$(val artifacts)/SHA256SUMS" \
+    if [ -f "$record" ] && { [ -z "$key_now" ] || grep -qxF "# $key_now" "$record"; } && sums="$(val artifacts)/SHA256SUMS" \
       && if [ "$ON_SERVER" = 1 ]; then sudo -n test -f "$sums"; else [ -f "$sums" ]; fi; then
-      echo "already staged ($key_now)"
+      echo "already staged (${key_now:-$record})"
     else
-      [ -n "$OLYVR_TRACK" ] || [ -n "${OLYVR_RUN:-}" ] || die "OLYVR_TRACK=\"\" needs OLYVR_RUN (a Release run id)"
-      if [ -n "$MEMORY_ARCHIVE" ]; then
-        [ -f "$MEMORY_ARCHIVE" ] || die "MEMORY_ARCHIVE: no file at $MEMORY_ARCHIVE"
-        tar -tzf "$MEMORY_ARCHIVE" reasonara-memory/COMPILED >/dev/null 2>&1 \
-          || die "MEMORY_ARCHIVE $MEMORY_ARCHIVE isn't a compiled Memory API release (no reasonara-memory/COMPILED)"
-        args=(--memory "$MEMORY_ARCHIVE")
-      else
-        args=(--memory-run "$MEMORY_RUN")
-      fi
-      [ -n "$OLYVR_TRACK" ] || args+=(--olyvr-run "$OLYVR_RUN")
+      [ -n "$TEAMMIND_INSTALLER" ] || die "the bundle recorded in $record is gone: set TEAMMIND_INSTALLER to the TeamMind download"
+      [ -f "$TEAMMIND_INSTALLER" ] || die "TEAMMIND_INSTALLER: no file at $TEAMMIND_INSTALLER"
+      args=(--installer "$TEAMMIND_INSTALLER")
+      [ -n "$OLYVR_TRACK" ] || args+=(--with-olyvr)
       if [ "$ON_SERVER" = 1 ]; then
         # On the server (HOST=local): straight into /opt/olyvr/staged, as root's files (umask 022), not into
         # host/bundles and then copied: two more copies on / would count against the bootstrap's preflight, which
@@ -204,9 +183,9 @@ else
       { echo "# $key_now"; printf '%s\n' "$out" | grep -E '^(artifacts|artifacts_sha256|memory_release) +='; } > "$record"
     fi
     if [ "$ON_SERVER" = 1 ]; then
-      # The archive teammind-host.ps1 copied (into ~/.teammind/<name>/in/) is in the bundle now: not needed until the
+      # The installer teammind-host.ps1 copied (into ~/.teammind/<name>/in/) is in the bundle now: not needed until the
       # next release, so it leaves before the bootstrap's preflight counts the space.
-      [[ -z $MEMORY_ARCHIVE || $MEMORY_ARCHIVE != "$(dirname "$HERE")"/in/* ]] || rm -f "$MEMORY_ARCHIVE"
+      [[ -z $TEAMMIND_INSTALLER || $TEAMMIND_INSTALLER != "$(dirname "$HERE")"/in/* ]] || rm -f "$TEAMMIND_INSTALLER"
     fi
     local_bundle=$(val artifacts); ARTIFACTS_SHA256=$(val artifacts_sha256); MEMORY_RELEASE=$(val memory_release)
     [[ -n $local_bundle && -n $ARTIFACTS_SHA256 && -n $MEMORY_RELEASE ]] || die "can't read $record"

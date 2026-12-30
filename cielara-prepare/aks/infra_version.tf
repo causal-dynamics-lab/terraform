@@ -1,7 +1,7 @@
 # Version marker for the control plane: records which prepare vintage this
 # subscription ran and lets the deployer read it back. Module-only surface —
 # the frozen prepare script never creates it; the Storage Blob Data Reader
-# assignment is carved out of core's script<->module parity test.
+# assignment has no counterpart in the script.
 
 locals {
   # Storage account names are 3-24 chars, lowercase alphanumeric, globally

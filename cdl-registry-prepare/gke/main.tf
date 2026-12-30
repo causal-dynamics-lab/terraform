@@ -304,8 +304,7 @@ resource "google_kms_crypto_key_version" "jwt_signing" {
   crypto_key = google_kms_crypto_key.jwt_signing.id
 }
 
-# Cloud SQL metrics reader (xfabric-sec/core#7050, plan
-# docs/plans/0129-gke-cloudsql-alerts.md). The data plane's in-cluster Alloy
+# Cloud SQL metrics reader. The data plane's in-cluster Alloy
 # assumes this SA via Workload Identity to read the tenant's Cloud SQL CPU,
 # disk and read-ops series from Cloud Monitoring and forward them to the
 # per-tenant alerts. Read-only: monitoring.viewer and nothing else. As with the
