@@ -72,7 +72,7 @@ The state archive holds the vault key and the reader token, so it is as sensitiv
 snapshot, and a valid dump would then fail its own check. Phase 1 uses one exported snapshot: a `psql`
 coprocess opens `BEGIN ISOLATION LEVEL REPEATABLE READ`, runs `SELECT pg_export_snapshot()`, takes the
 counts, and stays open while `pg_dump --snapshot=<id>` runs; then it commits. Dump and counts see exactly
-the same rows, and nothing stops writing. The SQLite copy (`sqlite3 .backup`) is consistent on its own but
+the same rows, and nothing stops writing. The SQLite copy (SQLite's online backup, in one step) is consistent on its own but
 not with that snapshot; the two hold independent things (tokens and settings; the memory), so a few
 seconds apart is harmless, and the restore checks no count across them.
 
