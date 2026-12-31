@@ -13,6 +13,7 @@ PROFILE=/etc/apparmor.d/olyvr-bwrap
 DROPIN=/etc/systemd/system/olyvr.service.d/sandbox.conf
 USES_VM="this server has /dev/kvm, so Olyvr runs its sandbox in a VM there, which this tool doesn't set up"
 API=http://127.0.0.1:9420/api/sandbox
+RESTARTED=
 
 main() {
   [ "$(id -u)" = 0 ] || { echo "teammind-sandbox runs as root" >&2; exit 1; }
@@ -103,7 +104,9 @@ use_node() {
   install -d "$(dirname "$DROPIN")"
   printf '%s\n' "$want" > "$DROPIN"
   systemctl daemon-reload
-  ! systemctl is-active -q olyvr || systemctl restart olyvr
+  systemctl is-active -q olyvr || return 0
+  systemctl restart olyvr
+  RESTARTED=1
 }
 
 # Olyvr stops trying a sandbox that failed three times, so one repaired since stays off until it is told to start.
@@ -111,12 +114,33 @@ wake() {
   local auth said
   systemctl is-active -q olyvr && [ -r /etc/olyvr/session-token ] || return 0
   auth="Authorization: Bearer $(cat /etc/olyvr/session-token)"
-  case $(curl -fsS -m 10 -H "$auth" "$API" 2>/dev/null | jq -r '.state // empty' 2>/dev/null || true) in
+  [ -z "$RESTARTED" ] || settled "$auth" || {
+    echo "Olyvr restarted and hasn't said yet if its sandbox runs: once it is up, run sudo teammind-sandbox install again" >&2
+    return 1
+  }
+  case $(state "$auth") in
     failed|crashed)
       said=$(curl -fsS -m 60 -X POST -H "$auth" "$API/start")
       [ "$(jq -r .state <<<"$said")" = running ] \
         || { echo "Olyvr couldn't start its sandbox: $(jq -r '.reason // .state' <<<"$said")" >&2; return 1; } ;;
   esac
+}
+
+# A restarted Olyvr answers only after a while, and starts its sandbox after that.
+settled() {
+  local end=$((SECONDS + 120))
+  while [ $SECONDS -lt $end ]; do
+    case $(state "$1") in
+      ""|off|starting) sleep 2 ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Empty while Olyvr doesn't answer; "disabled" when its sandbox is switched off.
+state() {
+  curl -fsS -m 10 -H "$1" "$API" 2>/dev/null | jq -r 'if . == null then "disabled" else .state end' 2>/dev/null || true
 }
 
 main "$@"

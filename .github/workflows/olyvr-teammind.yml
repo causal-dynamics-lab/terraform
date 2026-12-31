@@ -77,6 +77,13 @@ jobs:
           state failed
           sudo teammind-sandbox install
           state running
+      - name: An install that restarts Olyvr waits for its sandbox
+        run: |
+          sudo rm /etc/systemd/system/olyvr.service.d/sandbox.conf
+          sudo teammind-sandbox install
+          said=$(curl -fsS -m 10 -H 'Authorization: Bearer ci' http://127.0.0.1:9420/api/sandbox)
+          echo "$said"
+          [ "$(jq -r .state <<<"$said")" = running ]
       - if: failure()
         run: |
           sudo journalctl -u olyvr -n 80 --no-pager || true
