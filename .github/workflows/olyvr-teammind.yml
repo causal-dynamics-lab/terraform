@@ -11,6 +11,84 @@ on:
 permissions:
   contents: read
 jobs:
+  sandbox:
+    # The public beta, laid out as bootstrap.sh does it, on a real Ubuntu 24.04 with its AppArmor rules.
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the public beta's backend as a server has it
+        run: |
+          feed=$(curl -fsSL https://olyvr.ai/updates/feed/beta/latest-linux.yml)
+          url=$(sed -n "s/^path: *'\{0,1\}\([^']*\)'\{0,1\} *$/\1/p" <<<"$feed")
+          sha=$(sed -n "s/^sha512: *'\{0,1\}\([^']*\)'\{0,1\} *$/\1/p" <<<"$feed")
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/olyvr.AppImage" "$url"
+          [ "$(openssl dgst -sha512 -binary "$RUNNER_TEMP/olyvr.AppImage" | base64 -w0)" = "$sha" ]
+          chmod +x "$RUNNER_TEMP/olyvr.AppImage"
+          (cd "$RUNNER_TEMP" && ./olyvr.AppImage --appimage-extract >/dev/null)
+          sudo useradd -r -m -d /var/lib/olyvr -s /usr/sbin/nologin olyvr
+          sudo install -d -o olyvr -g olyvr -m 700 /var/lib/olyvr/state /var/lib/olyvr/device
+          sudo install -d -o root -g olyvr -m 750 /opt/olyvr /etc/olyvr
+          sudo install -d /opt/olyvr/app
+          sudo mv "$RUNNER_TEMP"/squashfs-root/resources/{backend,workspace} /opt/olyvr/app/
+          sudo chown -R olyvr:olyvr /opt/olyvr/app
+          printf '%s\n' OLYVR_SESSION_TOKEN=ci OLYVR_REQUIRE_ACCOUNT=0 OLYVR_VAULT=file OLYVR_TELEMETRY=0 HOME=/var/lib/olyvr \
+            OLYVR_RESOURCE_ROOT=/opt/olyvr/app/workspace OLYVR_STATE_DIR=/var/lib/olyvr/state \
+            OLYVR_DEVICE_DIR=/var/lib/olyvr/device | sudo tee /etc/olyvr/olyvr.env >/dev/null
+          printf ci | sudo tee /etc/olyvr/session-token >/dev/null
+          sudo install -m 644 olyvr-teammind/bootstrap/olyvr.service /etc/systemd/system/olyvr.service
+          sudo rm -f /dev/kvm
+          sudo systemctl daemon-reload
+      - name: teammind-sandbox sets the sandbox up
+        run: |
+          [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 ] \
+            || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo install -m 755 olyvr-teammind/bootstrap/teammind-sandbox.sh /usr/local/bin/teammind-sandbox
+          if sudo teammind-sandbox check; then echo "the check passed before the setup"; exit 1; fi
+          sudo teammind-sandbox install
+          sudo teammind-sandbox install
+          test -f /etc/apparmor.d/olyvr-bwrap
+      - name: Olyvr's own sandbox runs
+        run: |
+          sudo systemctl start olyvr
+          for _ in $(seq 60); do
+            said=$(curl -fsS -m 10 -H 'Authorization: Bearer ci' http://127.0.0.1:9420/api/sandbox 2>/dev/null || true)
+            [ "$(jq -r .state <<<"$said")" != running ] || break
+            sleep 2
+          done
+          echo "$said"
+          [ "$(jq -r '[.state, .engine] | @tsv' <<<"$said")" = "running	srt" ]
+      - name: A repaired sandbox comes back on in Olyvr
+        run: |
+          state() {
+            for _ in $(seq 60); do
+              said=$(curl -fsS -m 10 -H 'Authorization: Bearer ci' http://127.0.0.1:9420/api/sandbox 2>/dev/null || true)
+              [ "$(jq -r .state <<<"$said")" != "$1" ] || return 0
+              sleep 2
+            done
+            echo "never $1: $said"; return 1
+          }
+          sudo systemctl stop olyvr
+          sudo apparmor_parser -R /etc/apparmor.d/olyvr-bwrap
+          sudo rm /etc/apparmor.d/olyvr-bwrap
+          sudo systemctl start olyvr
+          state failed
+          sleep 30 # past Olyvr's own three tries
+          state failed
+          sudo teammind-sandbox install
+          state running
+      - name: An install that restarts Olyvr waits for its sandbox
+        run: |
+          sudo rm /etc/systemd/system/olyvr.service.d/sandbox.conf
+          sudo teammind-sandbox install
+          said=$(curl -fsS -m 10 -H 'Authorization: Bearer ci' http://127.0.0.1:9420/api/sandbox)
+          echo "$said"
+          [ "$(jq -r .state <<<"$said")" = running ]
+      - if: failure()
+        run: |
+          sudo journalctl -u olyvr -n 80 --no-pager || true
+          sudo cat /var/lib/olyvr/state/sandbox/olyvrvm.log || true
+          sudo journalctl -k --no-pager | grep -i apparmor | tail -20 || true
   check:
     timeout-minutes: 15
     runs-on: ubuntu-24.04

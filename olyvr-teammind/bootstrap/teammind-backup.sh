@@ -158,8 +158,16 @@ fi
 
 # ---------- the portable state ----------
 mkdir -p "$work/state/state/memory/tls" "$work/state/etc"
-# sqlite3's online backup, not cp: a consistent copy while Olyvr writes to it.
-sqlite3 "$STATE/olyvr.sqlite3" ".backup '$work/state/state/olyvr.sqlite3'"
+# SQLite's online backup in one step (pages=-1): a consistent copy while Olyvr writes to it. The sqlite3 shell's .backup
+# copies in small steps and starts over at every write in between, so on a busy server it may never finish.
+/usr/bin/python3 - "$STATE/olyvr.sqlite3" "$work/state/state/olyvr.sqlite3" <<'PY'
+import sqlite3, sys
+
+live, copy = (sqlite3.connect(path) for path in sys.argv[1:])
+live.backup(copy, pages=-1)
+copy.close()
+live.close()
+PY
 for f in credential.key vault.id memory/config.json memory/tls/gate.key memory/tls/gate.crt; do
   [ ! -f "$STATE/$f" ] || cp -p "$STATE/$f" "$work/state/state/$f"
 done

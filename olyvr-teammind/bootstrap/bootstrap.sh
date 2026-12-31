@@ -418,6 +418,12 @@ ENVF
   install -o olyvr -g olyvr -m 600 "$tmp" "$STATE/memory/server.env"; rm -f "$tmp"
 fi
 
+# TeamMind works without the sandbox, so this never fails the bootstrap.
+s=$TOOLS/teammind-sandbox.sh
+if [ -f "$s" ]; then
+  install -m 755 "$s" /usr/local/bin/teammind-sandbox
+  teammind-sandbox install || echo "warning: no sandbox"
+fi
 install -m 644 "$OLYVR_HOME/bootstrap/olyvr.service" /etc/systemd/system/olyvr.service
 systemctl daemon-reload
 systemctl enable -q olyvr

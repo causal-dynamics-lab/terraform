@@ -42,6 +42,12 @@ if [ $# -eq 0 ] || [ "$1" = --health ]; then
   [ "$code" = 401 ] || { echo "UNHEALTHY: the gate on $port answered $code without a token, not 401"; exit 1; }
   if [ "$health_only" = 1 ]; then echo HEALTHY; exit 0; fi
 
+  # TeamMind's memory works without the sandbox, so this is a warning. An Olyvr without one answers null.
+  sandbox=$(curl -fsS -m 10 -H "Authorization: Bearer $SESSION" http://127.0.0.1:9420/api/sandbox 2>/dev/null || echo null)
+  case $(echo "$sandbox" | jq -r '.state // empty') in
+    failed|missing|crashed) echo "warning: the sandbox isn't on, so skills can't run commands: $(echo "$sandbox" | jq -r .reason) (sudo teammind-sandbox check)" ;;
+  esac
+
   reasons=()
   [ -z "$no_model" ] || reasons+=("$no_model")
   max_hours=$(sudo bash -c '. /etc/olyvr/bootstrap.env; echo "${BACKUP_MAX_AGE_HOURS:-26}"')
